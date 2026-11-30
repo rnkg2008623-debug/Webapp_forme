@@ -1,22 +1,22 @@
 // ホーム画面はログイン済みのユーザーだけが見られる。未ログインならログイン画面へ戻す。
-import { onUser, logOut } from './auth.js?v=124';
-import { t, getLang, setLang } from './i18n.js?v=124';
-import { mountFriends } from './friends-ui.js?v=124';
-import { mountProfile } from './profile.js?v=124';
-import { mountTimer } from './timer.js?v=124';
-import { mountPomodoro } from './pomodoro.js?v=124';
-import { startLogs } from './logs-store.js?v=124';
-import { mountRecent } from './recent.js?v=124';
-import { mountManual } from './manual.js?v=124';
-import { mountNotices } from './notices.js?v=124';
-import { mountCompare } from './compare.js?v=124';
-import './theme.js?v=124';
-import { mountAfk } from './afk.js?v=124';
-import { mountMock } from './mock.js?v=124';
-import { mountEnglish } from './english.js?v=124';
-import { mountTodo } from './todo.js?v=124';
-import { mountNotes } from './notes.js?v=124';
-import { mountBgVideo } from './bgvideo.js?v=124';
+import { onUser, logOut } from './auth.js?v=126';
+import { t, getLang, setLang } from './i18n.js?v=126';
+import { mountFriends } from './friends-ui.js?v=126';
+import { mountProfile } from './profile.js?v=126';
+import { mountTimer } from './timer.js?v=126';
+import { mountPomodoro } from './pomodoro.js?v=126';
+import { startLogs } from './logs-store.js?v=126';
+import { mountRecent } from './recent.js?v=126';
+import { mountManual } from './manual.js?v=126';
+import { mountNotices } from './notices.js?v=126';
+import { mountCompare } from './compare.js?v=126';
+import './theme.js?v=126';
+import { mountAfk } from './afk.js?v=126';
+import { mountMock } from './mock.js?v=126';
+import { mountEnglish } from './english.js?v=126';
+import { mountTodo } from './todo.js?v=126';
+import { mountNotes } from './notes.js?v=126';
+import { mountBgVideo } from './bgvideo.js?v=126';
 
 let social;
 onUser(async user => {

@@ -1,10 +1,10 @@
 // CS(ネオンのときだけ): 「IBDP Computer Science HL」の学習サイトの画面一式。背景はWebGPU(白黒のゴシックの大聖堂)で、ずっと動いている。
 // 画面: home / topics / practice / pa(Practice の一覧。A1〜A4) / lesson(A1〜A4 の学習ページ) / case(Case Study)
-import { createGpuView } from './gpu-view.js?v=124';
-import { WGSL } from './cs-bg.js?v=124';
-import { GROUPS, TERMS, FIGS } from './casestudy.js?v=124';
-import { isDone, toggleDone, countDone } from './cs-progress.js?v=124';
-import { mountQuiz, quizScore, quizTotal, QUIZ_CODES } from './quiz.js?v=124';
+import { createGpuView } from './gpu-view.js?v=126';
+import { WGSL } from './cs-bg.js?v=126';
+import { GROUPS, TERMS, FIGS } from './casestudy.js?v=126';
+import { isDone, toggleDone, countDone } from './cs-progress.js?v=126';
+import { mountQuiz, quizScore, quizTotal, QUIZ_CODES } from './quiz.js?v=126';
 
 const host = document.getElementById('cs-view');
 const stage = document.getElementById('cs-stage');

@@ -1,9 +1,11 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=124';
-import { WGSL } from './physics-bg.js?v=124';
-import { t, getLang } from './i18n.js?v=124';
+import { createGpuView } from './gpu-view.js?v=126';
+import { WGSL } from './physics-bg.js?v=126';
+import { t, getLang } from './i18n.js?v=126';
+import { firestore } from './auth.js?v=126';
+import { unlockAudio, beep } from './sound.js?v=126';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
@@ -33,7 +35,7 @@ function load() {
     const d = JSON.parse(localStorage.getItem(key()));
     if (d && Array.isArray(d.tasks)) {
       return d.tasks.slice(0, MAX_TASKS).filter(x => Number.isFinite(d2n(x.date)) && t2m(x.start) < t2m(x.end))
-        .map(x => ({ id: String(x.id || rid()), title: String(x.title || '').slice(0, 60) || '?', date: x.date, start: x.start, end: x.end, done: !!x.done }));
+        .map(x => ({ id: String(x.id || rid()), title: String(x.title || '').slice(0, 60) || '?', date: x.date, start: x.start, end: x.end, done: !!x.done, pct: x.done ? 100 : Math.max(0, Math.min(100, Math.floor(+x.pct) || 0)) }));
     }
   } catch { /* 無視 */ }
   return [];
@@ -62,6 +64,66 @@ function lanesFor(list) {      // 時間が重なるものは、別の段に置�
   return [out, Math.max(1, ends.length)];
 }
 
+
+// ---- 予定をクリック → その予定の長さのタイマー。終わると 100% の完了に ----
+let run = null;   // { id, total(ms), endAt, paused: null | 残りms }
+const runKey = () => `todo:run:${uid}`;
+const saveRun = () => { try { if (run) localStorage.setItem(runKey(), JSON.stringify(run)); else localStorage.removeItem(runKey()); } catch { /* 無視 */ } };
+const durMs = x => Math.min(720, Math.max(1, t2m(x.end) - t2m(x.start))) * 60000;
+const leftMs = () => (!run ? 0 : run.paused !== null ? run.paused : Math.max(0, run.endAt - Date.now()));
+const pctNow = x => (run && run.id === x.id ? Math.max(x.pct, Math.min(99, Math.floor((run.total - leftMs()) / run.total * 100))) : x.pct);
+const announce = start => window.dispatchEvent(new CustomEvent('study-session', { detail: { source: 'todo', start } }));
+let fsApi = null;
+async function saveLog(title, minutes) {
+  if (minutes < 1) return;
+  try {
+    fsApi ??= await firestore();
+    await fsApi.m.addDoc(fsApi.m.collection(fsApi.db, 'users', uid, 'logs'), { title: `To-Do: ${title}`.slice(0, 40), minutes: Math.min(720, minutes), pomodoros: 0, at: new Date() });
+  } catch (e) { console.warn('学習ログを保存できませんでした', e); }
+}
+function startRun(id) {
+  const x = tasks.find(q => q.id === id); if (!x) return;
+  if (run && run.id === id) return;                                   // もう動いている
+  if (run && !confirm(t('td.confirmSwitch'))) return;
+  if (run) stopRun();
+  unlockAudio();
+  const total = durMs(x); run = { id, total, endAt: Date.now() + total, paused: null }; saveRun(); announce(Date.now());
+  render();
+}
+function pauseRun() { if (!run) return; if (run.paused === null) run.paused = leftMs(); else { run.endAt = Date.now() + run.paused; run.paused = null; } saveRun(); render(); }
+function stopRun() {   // 途中でやめる: ここまでの進み具合を残して、勉強時間を記録
+  if (!run) return;
+  const x = tasks.find(q => q.id === run.id), elapsed = run.total - leftMs();
+  if (x) { x.pct = Math.max(x.pct, Math.min(99, Math.floor(elapsed / run.total * 100))); saveLog(x.title, Math.floor(elapsed / 60000)); }
+  run = null; saveRun(); announce(null); save(); render();
+}
+function finishRun() {
+  const x = tasks.find(q => q.id === run?.id), total = run?.total || 0;
+  run = null; saveRun(); announce(null);
+  if (x) { x.pct = 100; x.done = true; save(); saveLog(x.title, Math.round(total / 60000)); }
+  beep(); render();
+}
+const mmss = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return `${h ? h + ':' : ''}${String(Math.floor(s % 3600 / 60)).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`; };
+function runPanelHtml() {
+  if (!run) return '';
+  const x = tasks.find(q => q.id === run.id); if (!x) return '';
+  const p = Math.floor((run.total - leftMs()) / run.total * 100);
+  return `<div class="td-run" id="td-run"><div class="td-runmain"><b>${esc(x.title)}</b><span>${x.start}–${x.end} · ${esc(t('td.minutes', { n: Math.round(run.total / 60000) }))}</span></div>
+    <div class="td-runclock" id="td-runtime">${mmss(leftMs())}</div><div class="td-runbar"><i id="td-runbar" style="width:${p}%"></i></div><b class="td-runpct" id="td-runpct">${p}%</b>
+    <button type="button" class="td-pill sm" data-runpause>${esc(run.paused === null ? t('td.pause') : t('td.resume'))}</button><button type="button" class="td-pill sm danger" data-runstop>${esc(t('td.stopSave'))}</button></div>`;
+}
+function tickRun() {
+  if (!run) return;
+  if (run.paused === null && Date.now() >= run.endAt) { finishRun(); return; }
+  const tm = $('td-runtime'); if (!tm) return;
+  tm.textContent = mmss(leftMs());
+  const p = Math.floor((run.total - leftMs()) / run.total * 100);
+  $('td-runbar').style.width = `${p}%`; $('td-runpct').textContent = `${p}%`;
+  const x = tasks.find(q => q.id === run.id), pc = x ? pctNow(x) : 0;
+  stage.querySelectorAll(`[data-run="${run.id}"] .td-prog`).forEach(e => { e.style.width = `${pc}%`; });
+  stage.querySelectorAll(`[data-run="${run.id}"] .td-pct`).forEach(e => { e.textContent = `${pc}%`; });
+}
+
 function calendarHtml() {
   const list = tasks.filter(inRange), [h0, h1] = hourRange(list), cols = h1 - h0, today = todayN();
   const heads = Array.from({ length: cols }, (_, i) => `<span class="td-h" style="width:${HW}px">${String(h0 + i).padStart(2, '0')}:00</span>`).join('');
@@ -69,7 +131,8 @@ function calendarHtml() {
     const dayTasks = list.filter(x => d2n(x.date) === n), [lane, count] = lanesFor(dayTasks), wd = new Date(n * DAY).getUTCDay();
     const blocks = dayTasks.map(x => {
       const s = t2m(x.start), e = t2m(x.end), L = lane.get(x.id);
-      return `<button type="button" class="td-block${x.done ? ' done' : ''}${x.id === editId ? ' sel' : ''}" data-edit="${x.id}" style="left:${(s / 60 - h0) * HW}px;width:${needW(x)}px;top:${4 + L * LANE}px;height:${LANE - 6}px;--c:${colorOf(x.title)}" title="${esc(x.title)} ${x.start}–${x.end}"><b>${esc(x.title)}</b><small>${x.start}–${x.end}</small></button>`;
+      const pc = pctNow(x), live = run && run.id === x.id;
+      return `<button type="button" class="td-block${x.done ? ' done' : ''}${live ? ' live' : ''}${x.id === editId ? ' sel' : ''}" data-run="${x.id}" style="left:${(s / 60 - h0) * HW}px;width:${needW(x)}px;top:${4 + L * LANE}px;height:${LANE - 6}px;--c:${colorOf(x.title)}" title="${esc(x.title)} ${x.start}–${x.end} · ${esc(t('td.clickStart'))}"><i class="td-prog" style="width:${pc}%"></i><b>${esc(x.title)}</b><small>${x.start}–${x.end}</small><em class="td-pct">${pc > 0 || x.done ? `${x.done ? '✓ ' : ''}${pc}%` : ''}</em></button>`;
     }).join('');
     const nowLine = n === today && nowMin() / 60 >= h0 && nowMin() / 60 <= h1 ? `<i class="td-now" style="left:${(nowMin() / 60 - h0) * HW}px"></i>` : '';
     return `<div class="td-day${n === today ? ' today' : ''}${wd === 0 || wd === 6 ? ' we' : ''}"><div class="td-dl"><b>${esc(fmtD(n, { weekday: 'short' }))}</b><span>${esc(fmtD(n, { month: 'numeric', day: 'numeric' }))}</span></div><div class="td-track" style="width:${cols * HW}px;height:${8 + count * LANE}px">${blocks}${nowLine}</div></div>`;
@@ -79,7 +142,7 @@ function calendarHtml() {
 function listHtml() {
   const groups = days().map(n => {
     const items = tasks.filter(x => d2n(x.date) === n).sort((a, b) => t2m(a.start) - t2m(b.start));
-    const rows = items.length ? items.map(x => `<li class="${x.done ? 'done' : ''}" style="--c:${colorOf(x.title)}"><button type="button" class="td-check" role="checkbox" aria-checked="${x.done}" data-done="${x.id}" aria-label="${esc(t('td.done'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7"/></svg></button><time>${x.start}–${x.end}</time><span class="td-ttl">${esc(x.title)}</span><button type="button" class="td-ic" data-edit="${x.id}" aria-label="${esc(t('td.edit'))}" title="${esc(t('td.edit'))}"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2 2 0 0 1 3 3L8 19z"/></svg></button><button type="button" class="td-ic" data-del="${x.id}" aria-label="${esc(t('td.delete'))}" title="${esc(t('td.delete'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('') : `<li class="none">${esc(t('td.none'))}</li>`;
+    const rows = items.length ? items.map(x => `<li class="${x.done ? 'done' : ''}" style="--c:${colorOf(x.title)}"><button type="button" class="td-check" role="checkbox" aria-checked="${x.done}" data-done="${x.id}" aria-label="${esc(t('td.done'))}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l4.500 4.500L19 7"/></svg></button><time>${x.start}–${x.end}</time><span class="td-ttl">${esc(x.title)}${x.pct > 0 || x.done ? ` <em class="td-lpct">${x.done ? 100 : x.pct}%</em>` : ''}</span><button type="button" class="td-ic td-play" data-run="${x.id}" aria-label="${esc(t('td.clickStart'))}" title="${esc(t('td.clickStart'))}"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button><button type="button" class="td-ic" data-edit="${x.id}" aria-label="${esc(t('td.edit'))}" title="${esc(t('td.edit'))}"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16.500 4.500a2 2 0 0 1 3 3L8 19z"/></svg></button><button type="button" class="td-ic" data-del="${x.id}" aria-label="${esc(t('td.delete'))}" title="${esc(t('td.delete'))}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></li>`).join('') : `<li class="none">${esc(t('td.none'))}</li>`;
     return `<section class="td-group${n === todayN() ? ' today' : ''}"><h4>${esc(fmtD(n, { weekday: 'long', month: 'short', day: 'numeric' }))}</h4><ul>${rows}</ul></section>`;
   }).join('');
   return groups;
@@ -101,12 +164,14 @@ function render(keepScroll = true, keepForm = true) {
   const a = d2n(from), count = tasks.filter(inRange).length, left = tasks.filter(x => inRange(x) && !x.done).length;
   stage.innerHTML = `<div class="td-page">
     <header class="td-head">${sparkle}<div><h2>To-Do <em>Week</em></h2><p>${esc(t('td.sub'))}</p></div></header>
+    ${runPanelHtml()}
     <h3 class="td-h3">${esc(editId ? t('td.editTask') : t('td.addTask'))}</h3>${formHtml()}
     <div class="td-range"><label class="td-f"><span>${esc(t('td.from'))}</span><input id="td-from" type="date" value="${from}"></label>
       <button type="button" class="td-pill sm" data-shift="-7" aria-label="${esc(t('td.prevWeek'))}">‹ 7</button><button type="button" class="td-pill sm" data-today>${esc(t('td.today'))}</button><button type="button" class="td-pill sm" data-shift="7" aria-label="${esc(t('td.nextWeek'))}">7 ›</button>
       <div class="td-zoom"><span>${esc(t('td.zoom'))}</span><button type="button" class="td-pill sm" data-zoom="-1" aria-label="${esc(t('td.narrower'))}">−</button><input id="td-hw" type="range" min="${HW_MIN}" max="${HW_MAX}" step="6" value="${HW}" aria-label="${esc(t('td.zoom'))}"><button type="button" class="td-pill sm" data-zoom="1" aria-label="${esc(t('td.wider'))}">+</button><b id="td-hwv">${HW}px</b></div>
       <span class="td-sum">${esc(fmtD(a, { month: 'short', day: 'numeric' }))} – ${esc(fmtD(a + 6, { month: 'short', day: 'numeric' }))} · ${esc(t('td.count', { n: count, l: left }))}</span></div>
     ${calendarHtml()}
+    <p class="td-hint">${esc(t('td.hint'))}</p>
     <h3 class="td-h3">${esc(t('td.listTitle'))}</h3><div class="td-list">${listHtml()}</div></div>`;
   if (typed) { $('td-title').value = typed.title; if (typed.date) $('td-date').value = typed.date; if (typed.start) $('td-start').value = typed.start; if (typed.end) $('td-end').value = typed.end; }
   const nsc = stage.querySelector('.td-scroll');
@@ -134,7 +199,7 @@ function wire() {
     if (t2m(en) <= t2m(s)) return msg(t('td.badTime'));
     const x = editId ? tasks.find(q => q.id === editId) : null;
     if (x) Object.assign(x, { title, date, start: s, end: en });
-    else { if (tasks.length >= MAX_TASKS) return msg(t('td.tooMany')); tasks.push({ id: rid(), title, date, start: s, end: en, done: false }); }
+    else { if (tasks.length >= MAX_TASKS) return msg(t('td.tooMany')); tasks.push({ id: rid(), title, date, start: s, end: en, done: false, pct: 0 }); }
     editId = ''; save();
     // 入れた日が、いまの7日間の外なら、その日を先頭にして見せる
     if (!inRange({ date })) from = date;
@@ -142,9 +207,12 @@ function wire() {
   });
   stage.addEventListener('click', e => {
     const done = e.target.closest('[data-done]');
-    if (done) { const x = tasks.find(q => q.id === done.dataset.done); if (x) { x.done = !x.done; save(); render(); } return; }
+    if (done) { const x = tasks.find(q => q.id === done.dataset.done); if (x) { x.done = !x.done; x.pct = x.done ? 100 : 0; save(); render(); } return; }
     const del = e.target.closest('[data-del]');
-    if (del) { if (confirm(t('td.confirmDel'))) { tasks = tasks.filter(q => q.id !== del.dataset.del); if (editId === del.dataset.del) editId = ''; save(); render(); } return; }
+    if (del) { if (confirm(t('td.confirmDel'))) { if (run && run.id === del.dataset.del) { run = null; saveRun(); announce(null); } tasks = tasks.filter(q => q.id !== del.dataset.del); if (editId === del.dataset.del) editId = ''; save(); render(); } return; }
+    const rn = e.target.closest('[data-run]'); if (rn) { startRun(rn.dataset.run); return; }
+    if (e.target.closest('[data-runpause]')) { pauseRun(); return; }
+    if (e.target.closest('[data-runstop]')) { stopRun(); return; }
     const ed = e.target.closest('[data-edit]');
     if (ed) { editId = ed.dataset.edit; render(); $('td-title')?.focus({ preventScroll: true }); stage.querySelector('.td-form')?.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-cancel]')) { editId = ''; render(); return; }
@@ -171,5 +239,9 @@ const view = createGpuView(WGSL, now => {
 export const todo = { start: () => { punch = performance.now() / 1000; return view.start(host); }, stop: () => view.stop() };
 
 export function mountTodo(user) {
-  uid = user.uid; tasks = load(); from = n2s(todayN()); render(false); wire();
+  uid = user.uid; tasks = load(); from = n2s(todayN());
+  try { const r = JSON.parse(localStorage.getItem(runKey())); if (r && tasks.some(q => q.id === r.id) && r.total > 0) { run = r; if (run.paused === null) announce(run.endAt - run.total); } } catch { /* 無視 */ }
+  render(false); wire();
+  setInterval(tickRun, 250);
+  window.addEventListener('beforeunload', e => { if (run && run.paused === null) { e.preventDefault(); e.returnValue = ''; } });
 }
