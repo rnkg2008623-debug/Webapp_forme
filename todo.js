@@ -1,9 +1,9 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=122';
-import { WGSL } from './physics-bg.js?v=122';
-import { t, getLang } from './i18n.js?v=122';
+import { createGpuView } from './gpu-view.js?v=123';
+import { WGSL } from './physics-bg.js?v=123';
+import { t, getLang } from './i18n.js?v=123';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
@@ -38,6 +38,15 @@ function load() {
 }
 const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 1, tasks })); } catch { /* 無視 */ } };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// ブロックに必要な幅(px): 時間の幅と、名前・時刻の文字の幅の、大きいほう。名前が「…」で切れないようにする
+let measureCtx = null;
+function textPx(str, font) { measureCtx ??= document.createElement('canvas').getContext('2d'); measureCtx.font = font; return measureCtx.measureText(str).width; }
+function needW(x) {
+  const base = Math.min(18, Math.max(11, innerWidth * 0.0096)), fam = '"Cormorant Garamond", "Noto Serif JP", "Hiragino Mincho ProN", Georgia, serif';
+  const w = Math.max(textPx(x.title, `600 ${base * 1.05}px ${fam}`), textPx(`${x.start}–${x.end}`, `${base * 0.85}px ${fam}`));
+  return Math.max(18, (t2m(x.end) - t2m(x.start)) / 60 * HW - 3, Math.ceil(w * 1.06) + 30);
+}
+const effEnd = x => t2m(x.start) + (needW(x) + 3) / HW * 60;   // 表示される幅を、分に直した終わり
 const colorOf = title => { let h = 0; for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return PAL[h % PAL.length]; };
 const sparkle = '<svg class="td-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0l2.2 8.800L24 12l-9.800 3.200L12 24l-2.200-8.800L0 12l9.800-3.200z"/></svg>';
 
@@ -46,14 +55,14 @@ const days = () => { const a = d2n(from); return Array.from({ length: 7 }, (_, i
 const inRange = x => { const n = d2n(x.date), a = d2n(from); return n >= a && n < a + 7; };
 function hourRange(list) {
   let lo = 6, hi = 24;
-  for (const x of list) { lo = Math.min(lo, Math.floor(t2m(x.start) / 60)); hi = Math.max(hi, Math.ceil(t2m(x.end) / 60)); }
-  return [lo, Math.min(24, hi)];
+  for (const x of list) { lo = Math.min(lo, Math.floor(t2m(x.start) / 60)); hi = Math.max(hi, Math.ceil(effEnd(x) / 60)); }
+  return [lo, Math.min(30, hi)];   // 夜遅い予定の名前が、右端で切れないよう、24時を少し越えてもよい
 }
 function lanesFor(list) {      // 時間が重なるものは、別の段に置く
-  const sorted = [...list].sort((a, b) => t2m(a.start) - t2m(b.start) || t2m(a.end) - t2m(b.end)), ends = [], out = new Map();
+  const sorted = [...list].sort((a, b) => t2m(a.start) - t2m(b.start) || t2m(a.end) - t2m(b.end)), ends = [], out = new Map();   // 重なりは、見える幅で判定する
   for (const x of sorted) {
     let k = ends.findIndex(e => e <= t2m(x.start)); if (k < 0) { k = ends.length; ends.push(0); }
-    ends[k] = t2m(x.end); out.set(x.id, k);
+    ends[k] = effEnd(x); out.set(x.id, k);
   }
   return [out, Math.max(1, ends.length)];
 }
@@ -65,7 +74,7 @@ function calendarHtml() {
     const dayTasks = list.filter(x => d2n(x.date) === n), [lane, count] = lanesFor(dayTasks), wd = new Date(n * DAY).getUTCDay();
     const blocks = dayTasks.map(x => {
       const s = t2m(x.start), e = t2m(x.end), L = lane.get(x.id);
-      return `<button type="button" class="td-block${x.done ? ' done' : ''}${x.id === editId ? ' sel' : ''}" data-edit="${x.id}" style="left:${(s / 60 - h0) * HW}px;width:${Math.max(18, (e - s) / 60 * HW - 3)}px;top:${4 + L * LANE}px;height:${LANE - 6}px;--c:${colorOf(x.title)}" title="${esc(x.title)} ${x.start}–${x.end}"><b>${esc(x.title)}</b><small>${x.start}–${x.end}</small></button>`;
+      return `<button type="button" class="td-block${x.done ? ' done' : ''}${x.id === editId ? ' sel' : ''}" data-edit="${x.id}" style="left:${(s / 60 - h0) * HW}px;width:${needW(x)}px;top:${4 + L * LANE}px;height:${LANE - 6}px;--c:${colorOf(x.title)}" title="${esc(x.title)} ${x.start}–${x.end}"><b>${esc(x.title)}</b><small>${x.start}–${x.end}</small></button>`;
     }).join('');
     const nowLine = n === today && nowMin() / 60 >= h0 && nowMin() / 60 <= h1 ? `<i class="td-now" style="left:${(nowMin() / 60 - h0) * HW}px"></i>` : '';
     return `<div class="td-day${n === today ? ' today' : ''}${wd === 0 || wd === 6 ? ' we' : ''}"><div class="td-dl"><b>${esc(fmtD(n, { weekday: 'short' }))}</b><span>${esc(fmtD(n, { month: 'numeric', day: 'numeric' }))}</span></div><div class="td-track" style="width:${cols * HW}px;height:${8 + count * LANE}px">${blocks}${nowLine}</div></div>`;

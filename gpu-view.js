@@ -1,3 +1,4 @@
+import { gpuOff } from './gpu-pref.js?v=123';
 // 全画面のフラグメントシェーダを1枚描くだけの、小さなWebGPUビュー(Test2 などで使う)。
 export function createGpuView(wgsl, extra) {   // extra(秒) → [c.x, c.y, c.z, c.w, b.z, b.w]
   let adapter = null, device = null, canvas = null, ctx = null, pipeline = null, buf = null, bind = null;
@@ -44,6 +45,7 @@ export function createGpuView(wgsl, extra) {   // extra(秒) → [c.x, c.y, c.z,
 
   async function start(el) {
     host = el;
+    if (gpuOff()) { stop(); host.classList.add('no-gpu'); return false; }   // 設定でオフ
     if (!navigator.gpu) { host.classList.add('no-gpu'); return false; }
     try {
       if (!canvas) await init();

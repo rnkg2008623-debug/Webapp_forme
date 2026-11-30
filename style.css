@@ -808,7 +808,7 @@ html[data-theme="neon"] .lib-bg {
   display: block; position: absolute; inset: 0;
   background:
     radial-gradient(60% 50% at 50% 0%, rgba(255, 40, 180, .18), transparent 70%),
-    url("library-far.svg?v=122") calc(var(--sx, 0px) * -.3) 0 / auto 25vh repeat,
+    url("library-far.svg?v=123") calc(var(--sx, 0px) * -.3) 0 / auto 25vh repeat,
     #07021a;
   transition: opacity .45s ease-in, transform .5s cubic-bezier(.6, 0, 1, .6), filter .45s ease-in;
 }
@@ -821,7 +821,7 @@ html[data-theme="neon"] .lg-world::before {
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background:
     linear-gradient(180deg, rgba(7, 2, 26, .55), transparent 30%, transparent 70%, rgba(7, 2, 26, .7)),
-    url("library-near.svg?v=122") 0 0 / auto 25vh repeat;
+    url("library-near.svg?v=123") 0 0 / auto 25vh repeat;
   transition: opacity .45s ease-in, transform .5s cubic-bezier(.6, 0, 1, .6), filter .45s ease-in;
 }
 html[data-theme="neon"] .lib-hint {
@@ -985,3 +985,7 @@ html[data-theme="neon"] .st-done { display: block; }
 .cs-swatch:hover { transform: scale(1.1); } .cs-swatch.is-on { border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .25), 0 0 14px var(--c); }
 .cs-custom { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 6px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35); color: #fff; font-size: 14px; cursor: pointer; }
 .cs-custom input { width: 30px; height: 30px; padding: 0; border: 0; background: none; cursor: pointer; }
+
+.st-gpu { display: none; }
+html[data-theme="neon"] .st-gpu { display: block; }
+.ts.no-gpu > .ts-gpu { display: none; }
