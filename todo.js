@@ -1,15 +1,17 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=123';
-import { WGSL } from './physics-bg.js?v=123';
-import { t, getLang } from './i18n.js?v=123';
+import { createGpuView } from './gpu-view.js?v=124';
+import { WGSL } from './physics-bg.js?v=124';
+import { t, getLang } from './i18n.js?v=124';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
 const $ = id => document.getElementById(id);
 const rid = () => Math.random().toString(36).slice(2, 9);
-const HW = 72, LANE = 46;                 // 1時間の幅(px) / 1段の高さ(px)
+const LANE = 46;                          // 1段の高さ(px)
+const HW_MIN = 30, HW_MAX = 240, HW_DEFAULT = 72;
+let HW = (() => { try { const v = Number(localStorage.getItem('todo:hw')); return v >= HW_MIN && v <= HW_MAX ? v : HW_DEFAULT; } catch { return HW_DEFAULT; } })();   // 1時間の幅(px)。画面で調整できる
 const MAX_TASKS = 600;
 const PAL = ['#6ee7a0', '#5ac8ff', '#ffd166', '#ff7ab8', '#b794ff', '#ff9a5c', '#7defff', '#e55cff'];
 const LOCALES = { ja: 'ja-JP', en: 'en-GB', zh: 'zh-CN' };
@@ -38,15 +40,8 @@ function load() {
 }
 const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 1, tasks })); } catch { /* 無視 */ } };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// ブロックに必要な幅(px): 時間の幅と、名前・時刻の文字の幅の、大きいほう。名前が「…」で切れないようにする
-let measureCtx = null;
-function textPx(str, font) { measureCtx ??= document.createElement('canvas').getContext('2d'); measureCtx.font = font; return measureCtx.measureText(str).width; }
-function needW(x) {
-  const base = Math.min(18, Math.max(11, innerWidth * 0.0096)), fam = '"Cormorant Garamond", "Noto Serif JP", "Hiragino Mincho ProN", Georgia, serif';
-  const w = Math.max(textPx(x.title, `600 ${base * 1.05}px ${fam}`), textPx(`${x.start}–${x.end}`, `${base * 0.85}px ${fam}`));
-  return Math.max(18, (t2m(x.end) - t2m(x.start)) / 60 * HW - 3, Math.ceil(w * 1.06) + 30);
-}
-const effEnd = x => t2m(x.start) + (needW(x) + 3) / HW * 60;   // 表示される幅を、分に直した終わり
+const needW = x => Math.max(14, (t2m(x.end) - t2m(x.start)) / 60 * HW - 3);   // ブロックの幅は、時間の長さどおり
+const effEnd = x => t2m(x.end);
 const colorOf = title => { let h = 0; for (const ch of title) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return PAL[h % PAL.length]; };
 const sparkle = '<svg class="td-spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0l2.2 8.800L24 12l-9.800 3.200L12 24l-2.200-8.800L0 12l9.800-3.200z"/></svg>';
 
@@ -56,7 +51,7 @@ const inRange = x => { const n = d2n(x.date), a = d2n(from); return n >= a && n 
 function hourRange(list) {
   let lo = 6, hi = 24;
   for (const x of list) { lo = Math.min(lo, Math.floor(t2m(x.start) / 60)); hi = Math.max(hi, Math.ceil(effEnd(x) / 60)); }
-  return [lo, Math.min(30, hi)];   // 夜遅い予定の名前が、右端で切れないよう、24時を少し越えてもよい
+  return [lo, Math.min(24, hi)];
 }
 function lanesFor(list) {      // 時間が重なるものは、別の段に置く
   const sorted = [...list].sort((a, b) => t2m(a.start) - t2m(b.start) || t2m(a.end) - t2m(b.end)), ends = [], out = new Map();   // 重なりは、見える幅で判定する
@@ -109,6 +104,7 @@ function render(keepScroll = true, keepForm = true) {
     <h3 class="td-h3">${esc(editId ? t('td.editTask') : t('td.addTask'))}</h3>${formHtml()}
     <div class="td-range"><label class="td-f"><span>${esc(t('td.from'))}</span><input id="td-from" type="date" value="${from}"></label>
       <button type="button" class="td-pill sm" data-shift="-7" aria-label="${esc(t('td.prevWeek'))}">‹ 7</button><button type="button" class="td-pill sm" data-today>${esc(t('td.today'))}</button><button type="button" class="td-pill sm" data-shift="7" aria-label="${esc(t('td.nextWeek'))}">7 ›</button>
+      <div class="td-zoom"><span>${esc(t('td.zoom'))}</span><button type="button" class="td-pill sm" data-zoom="-1" aria-label="${esc(t('td.narrower'))}">−</button><input id="td-hw" type="range" min="${HW_MIN}" max="${HW_MAX}" step="6" value="${HW}" aria-label="${esc(t('td.zoom'))}"><button type="button" class="td-pill sm" data-zoom="1" aria-label="${esc(t('td.wider'))}">+</button><b id="td-hwv">${HW}px</b></div>
       <span class="td-sum">${esc(fmtD(a, { month: 'short', day: 'numeric' }))} – ${esc(fmtD(a + 6, { month: 'short', day: 'numeric' }))} · ${esc(t('td.count', { n: count, l: left }))}</span></div>
     ${calendarHtml()}
     <h3 class="td-h3">${esc(t('td.listTitle'))}</h3><div class="td-list">${listHtml()}</div></div>`;
@@ -119,6 +115,11 @@ function render(keepScroll = true, keepForm = true) {
     if (pos) { nsc.scrollLeft = pos[0]; nsc.scrollTop = pos[1]; }
     else { const [h0] = hourRange(tasks.filter(inRange)); nsc.scrollLeft = Math.max(0, (Math.max(h0, new Date().getHours() - 2) - h0) * HW); }
   }
+}
+function redrawCalendar() {   // スライダーを動かしている間は、時間割だけを描き直す(スライダー自体は、そのまま)
+  const old = stage.querySelector('.td-scroll'); if (!old) return render();
+  const tmp = document.createElement('div'); tmp.innerHTML = calendarHtml(); const nw = tmp.firstElementChild;
+  old.replaceWith(nw); nw.style.setProperty('--dl', getComputedStyle(nw.querySelector('.td-corner')).width);
 }
 const msg = s => { const m = $('td-msg'); if (m) { m.textContent = s; m.hidden = !s; } };
 
@@ -147,9 +148,12 @@ function wire() {
     const ed = e.target.closest('[data-edit]');
     if (ed) { editId = ed.dataset.edit; render(); $('td-title')?.focus({ preventScroll: true }); stage.querySelector('.td-form')?.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-cancel]')) { editId = ''; render(); return; }
+    const zm = e.target.closest('[data-zoom]'); if (zm) { setHW(HW + Number(zm.dataset.zoom) * 12); return; }
     const sh = e.target.closest('[data-shift]'); if (sh) { from = n2s(d2n(from) + Number(sh.dataset.shift)); render(false); return; }
     if (e.target.closest('[data-today]')) { from = n2s(todayN()); render(false); }
   });
+  const setHW = v => { HW = Math.max(HW_MIN, Math.min(HW_MAX, Math.round(v))); try { localStorage.setItem('todo:hw', String(HW)); } catch { /* 無視 */ } render(); const r = $('td-hw'); if (r) r.focus({ preventScroll: true }); };
+  stage.addEventListener('input', e => { if (e.target.id === 'td-hw') { HW = Number(e.target.value); try { localStorage.setItem('todo:hw', String(HW)); } catch { /* 無視 */ } const sc = stage.querySelector('.td-scroll'); const pos = sc ? [sc.scrollLeft, sc.scrollTop] : null; const keep = $('td-hw'); redrawCalendar(); if (pos) { const n = stage.querySelector('.td-scroll'); n.scrollLeft = pos[0]; n.scrollTop = pos[1]; } const v = $('td-hwv'); if (v) v.textContent = `${HW}px`; void keep; } });
   stage.addEventListener('change', e => { if (e.target.id === 'td-from' && Number.isFinite(d2n(e.target.value))) { from = e.target.value; render(false); } });
   window.addEventListener('langchange', () => render());
   window.addEventListener('viewchange', e => { if (e.detail === 'todo') render(false); });   // 開くたびに、今日の線を最新にする

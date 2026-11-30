@@ -51,3 +51,5 @@ body[data-view="todo"] #todo-view { display: block; animation: page-in .5s ease 
 .td-ic { width: 1.9em; height: 1.9em; display: grid; place-items: center; border: 1px solid rgba(255, 255, 255, .35); border-radius: .5em; background: rgba(0, 0, 0, .35); } .td-ic svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .td-ic:hover { box-shadow: 0 0 10px rgba(255, 255, 255, .5); }
 @media (max-width: 900px) { .td-page { padding: 1em 1em 2em; } .td-form { grid-template-columns: 1fr 1fr; } .td-f-title { grid-column: 1 / -1; } .td-sum { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .td-page, body[data-view="todo"] #todo-view { animation: none; } }
+.td-zoom { display: inline-flex; align-items: center; gap: .5em; margin-left: .8em; font-size: 1.05em; } .td-zoom > span { opacity: .8; } .td-zoom input[type=range] { width: 9em; accent-color: #fff; } .td-zoom b { min-width: 3.2em; font-weight: 500; opacity: .85; font-variant-numeric: tabular-nums; } .td-zoom .td-pill { padding: 0 .9em; }
+.td-block { min-width: 0; } .td-block b, .td-block small { min-width: 0; }

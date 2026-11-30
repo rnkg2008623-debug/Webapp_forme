@@ -1,6 +1,6 @@
 // 表示スタイル(標準 / ネオン)の切り替え。ネオンはWebGPUの3D背景(非対応のブラウザでは、CSSの簡易ネオン)。
-import { gpuOff, setGpuOff } from './gpu-pref.js?v=123';
-import './cs-progress.js?v=123';
+import { gpuOff, setGpuOff } from './gpu-pref.js?v=124';
+import './cs-progress.js?v=124';
 const KEY = 'theme';
 const root = document.documentElement;
 const buttons = [...document.querySelectorAll('.st-theme')];
@@ -13,7 +13,7 @@ async function apply() {
   buttons.forEach(b => { const on = b.dataset.theme === getTheme(); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); });
   if (!neon && /^(cs|physics|todo|mock|afk|english)$/.test(document.body.dataset.view)) window.appSetView('home');
   if (neon && document.body.dataset.view === 'notes') window.appSetView('home');
-  const gpu = await import('./neon-bg.js?v=123');
+  const gpu = await import('./neon-bg.js?v=124');
   if (!neon) { gpu.stopNeon(); root.classList.remove('neon-gpu'); if (note) note.hidden = true; return; }
   if (gpuOff()) { gpu.stopNeon(); root.classList.remove('neon-gpu'); if (note) note.hidden = true; return; }
   const ok = await gpu.startNeon(document.querySelector('.bg'));
@@ -33,7 +33,7 @@ if (getTheme() === 'neon') apply(); else buttons.forEach(b => { const on = b.dat
 // CS / Physics 画面(ネオンのときだけ): 開いている間だけ、WebGPUの背景を動かす
 async function syncGpuViews(view) {
   if (getTheme() !== 'neon') return;
-  const [cs, ph, io, mk, ak, eg] = await Promise.all([import('./cs.js?v=123'), import('./physics.js?v=123'), import('./todo.js?v=123'), import('./mock.js?v=123'), import('./afk.js?v=123'), import('./english.js?v=123')]);
+  const [cs, ph, io, mk, ak, eg] = await Promise.all([import('./cs.js?v=124'), import('./physics.js?v=124'), import('./todo.js?v=124'), import('./mock.js?v=124'), import('./afk.js?v=124'), import('./english.js?v=124')]);
   if (view === 'cs') cs.cs.start(); else cs.cs.stop();
   if (view === 'physics') ph.physics.start(); else ph.physics.stop();
   if (view === 'todo') io.todo.start(); else io.todo.stop();
