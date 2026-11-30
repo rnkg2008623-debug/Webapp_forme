@@ -191,3 +191,8 @@ html[data-theme="neon"] .gx-deco.gx-img .fo-desc, html[data-theme="neon"] .gx-de
 @media (max-width: 900px) { .afk-sellrow { grid-template-columns: 1fr auto; } .afk-sellrow .afk-have { grid-column: 1 / -1; } .afk-right { margin-left: 0; justify-content: flex-start; } }
 @media (prefers-reduced-motion: reduce) { .afk-qfill { transition: none; } }
 .afk-who { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; margin-bottom: .8em; } .afk-who label { display: flex; align-items: center; gap: .6em; font-size: 1.15em; } .afk-who select { padding: .45em .9em; font-size: 1em; background: rgba(0, 0, 0, .65); border: 1px solid rgba(255, 255, 255, .6); border-radius: 4px; color-scheme: dark; min-width: 12em; } .afk-who .afk-note { margin: 0; }
+
+/* ポモドーロ中のガチャ: 画面の右下に、引いたものを、少しだけ出す(どの画面・どのスタイルでも) */
+.afk-toast { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: grid; gap: 6px; max-width: min(380px, 90vw); padding: 10px 14px; border: 1px solid rgba(255, 255, 255, .6); border-radius: 10px; background: rgba(12, 12, 20, .92); color: #fff; font: 500 15px/1.4 Georgia, serif; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity .25s, transform .25s; }
+.afk-toast.show { opacity: 1; transform: none; }
+.afk-trow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border-left: 3px solid var(--rc, #fff); padding-left: 8px; } .afk-trow b { color: var(--rc, #fff); letter-spacing: .06em; font-size: 12px; } .afk-trow .afk-tag { font-size: 11px; }

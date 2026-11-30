@@ -1,14 +1,14 @@
 // AFK(ネオンのときだけ): タイマーを動かしている間、一定の間隔(初期設定10秒)で、自動でガチャを引く。
 // 景品は、プロフィールで使えるアイコンと、プロフィールの背景の飾り。図鑑で、どれを何個持っているか見られて、そこから使うものを選べる。
 // 回数や持ち物は、このブラウザに、アカウントごとに保存する。使うものに選んだ景品は、Firestore(プロフィール)に入るので、他の人にも見える。
-import { createGpuView } from './gpu-view.js?v=121';
-import { WGSL } from './physics-bg.js?v=121';
-import { firestore } from './auth.js?v=121';
-import { onState } from './friends-ui.js?v=121';
-import { unlockAudio, beep } from './sound.js?v=121';
-import { t, getLang } from './i18n.js?v=121';
-import { ITEMS, BY_ID, RATES_PCT, RARITIES, RARITY_LABEL, availableRarities, itemName, frameSample, applyDeco, plateImg } from './gacha-items.js?v=121';
-import { UPGRADES, UPGRADE_KEYS, MAX_LEVEL, newLevels, clampLevels, effect, intervalSec, nextCost, sellPrice, rollPulls, DAILY, WAKE, WEEKLY, normalizeQuests, studiedMinutes, weekStart, isWakeWindow } from './afk-eco.js?v=121';
+import { createGpuView } from './gpu-view.js?v=122';
+import { WGSL } from './physics-bg.js?v=122';
+import { firestore } from './auth.js?v=122';
+import { onState } from './friends-ui.js?v=122';
+import { unlockAudio, beep } from './sound.js?v=122';
+import { t, getLang } from './i18n.js?v=122';
+import { ITEMS, BY_ID, RATES_PCT, RARITIES, RARITY_LABEL, availableRarities, itemName, frameSample, applyDeco, plateImg } from './gacha-items.js?v=122';
+import { UPGRADES, UPGRADE_KEYS, MAX_LEVEL, newLevels, clampLevels, effect, intervalSec, nextCost, sellPrice, rollPulls, DAILY, WAKE, WEEKLY, normalizeQuests, studiedMinutes, weekStart, isWakeWindow } from './afk-eco.js?v=122';
 
 const host = document.getElementById('afk-view');
 const stage = document.getElementById('afk-stage');
@@ -120,7 +120,7 @@ function syncInputs() {
 // ---- ガチャ ----
 const hist = [];   // この画面を開いてから引いたもの(新しい順)
 let lastResults = [];
-function doPull() {
+function doPull(quiet) {
   const rolls = rollPulls(data.upg), results = [];
   for (const r of rolls) {
     const n = r.dupe ? 2 : 1, isNew = !data.inv[r.item.id];
@@ -130,6 +130,7 @@ function doPull() {
   }
   hist.length = Math.min(hist.length, 14); save(); lastResults = results;
   showResult(results); renderStats();
+  if (quiet) toastPull(results);
   if (!$('afk-dex').hidden) renderDex();
   if (!$('afk-shop').hidden) renderShop();
   const tier = Math.max(...results.map(x => RARITIES.indexOf(x.it.rarity)));
@@ -209,6 +210,31 @@ async function use(id) {
   if (btn) btn.disabled = false;
 }
 function setDexMsg(text, ok) { const m = $('afk-dexmsg'); m.textContent = text; m.classList.toggle('ok', !!ok); m.hidden = !text; }
+
+// ---- ポモドーロと連動: 作業中だけ、バックグラウンドでガチャを引く(AFK の画面を開いていなくても、標準スタイルでも動く) ----
+const bg = { on: false, nextAt: 0, remain: 0, timer: 0 };
+function toastPull(results) {
+  let box = document.getElementById('afk-toast');
+  if (!box) { box = document.createElement('div'); box.id = 'afk-toast'; box.className = 'afk-toast'; box.setAttribute('role', 'status'); document.body.append(box); }
+  box.replaceChildren(...results.map(h => {
+    const row = document.createElement('div'); row.className = 'afk-trow'; row.dataset.r = h.it.rarity;
+    const r = document.createElement('b'); r.textContent = RARITY_LABEL[h.it.rarity];
+    const n = document.createElement('span'); n.textContent = itemName(h.it, getLang());
+    row.append(r, n, ...tagsOf(h)); return row;
+  }));
+  box.classList.remove('show'); void box.offsetWidth; box.classList.add('show');
+  clearTimeout(box._t); box._t = setTimeout(() => box.classList.remove('show'), 3200);
+}
+function bgTick() {
+  if (!bg.on) return;
+  const now = Date.now(); let g = 0;
+  while (now >= bg.nextAt && g++ < 50) { doPull(true); bg.nextAt += intervalSec(data.upg) * 1000; }
+}
+function bgSet(on) {
+  if (on === bg.on) return;
+  if (on) { bg.on = true; bg.nextAt = Date.now() + (bg.remain || intervalSec(data.upg) * 1000); bg.remain = 0; unlockAudio(); clearInterval(bg.timer); bg.timer = setInterval(bgTick, 500); }
+  else { bg.remain = Math.max(0, bg.nextAt - Date.now()); bg.on = false; clearInterval(bg.timer); }
+}
 
 // ---- 売る・買う ----
 let shopMsgTimer = 0;
@@ -385,6 +411,8 @@ export const afk = { start: () => { punch = performance.now() / 1000; return vie
 export function mountAfk(user, api) {
   uid = user.uid; social = api; data = load();
   build(); wire(); checkWake();
+  window.addEventListener('pomodoro-gacha', e => bgSet(!!e.detail.on));
+  window.addEventListener('study-session', e => { if (e.detail.source === 'pomodoro' && !e.detail.start) { bg.remain = 0; bgSet(false); } });
   setInterval(() => { checkWake(); if (!$('afk-quests').hidden) renderQuests(); }, 20000);
   onState(s => { peers = (s.friends || []).map(x => ({ uid: x.uid, name: s.profiles?.[x.uid]?.name || '…' })).sort((p, q) => p.name.localeCompare(q.name)); me = { icon: s.me?.icon || '', deco: s.me?.deco || '', plate: s.me?.plate || '' }; if (!$('afk-dex').hidden) renderDex(); });
   firestore().then(x => {

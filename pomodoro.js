@@ -1,7 +1,7 @@
 // Pomodoro: 作業 → 休憩 を繰り返す。作業が終わるたびに学習ログ(Pomodoro 1回)を記録する。
-import { firestore } from './auth.js?v=121';
-import { unlockAudio, beep, pon } from './sound.js?v=121';
-import { t } from './i18n.js?v=121';
+import { firestore } from './auth.js?v=122';
+import { unlockAudio, beep, pon } from './sound.js?v=122';
+import { t } from './i18n.js?v=122';
 
 const $ = id => document.getElementById(id);
 const pad2 = n => String(n).padStart(2, '0');
@@ -13,6 +13,9 @@ export const formatClock = ms => { const s = Math.ceil(ms / 1000); return `${pad
 
 const state = { work: 25, rest: 5, mode: 'idle', phase: 'work', total: 0, endAt: 0, remaining: 0, completed: 0 };
 let user, db, f, ticker;
+// ガチャ(AFK)は、ポモドーロの「作業」中だけ動く。状態が変わったら、知らせる
+let lastGacha = null;
+const gachaState = () => { const on = state.mode === 'running' && state.phase === 'work'; if (on !== lastGacha) { lastGacha = on; window.dispatchEvent(new CustomEvent('pomodoro-gacha', { detail: { on } })); } };
 const announce = start => window.dispatchEvent(new CustomEvent('study-session', { detail: { source: 'pomodoro', start } }));
 
 function remainingMs() {
@@ -49,6 +52,7 @@ function render() {
   $('pm-start').classList.toggle('alt', state.mode === 'running');
   $('pm-sub').hidden = !live;
   document.title = state.mode === 'running' ? `${formatClock(rem)} · ${state.phase === 'work' ? t('pm.titleWork') : t('pm.titleBreak')}` : 'Home';
+  gachaState();
 }
 function saveSettings() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ work: state.work, rest: state.rest })); } catch (_) { /* 保存できなくても動く */ } }
 
