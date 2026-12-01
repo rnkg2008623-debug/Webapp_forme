@@ -1,11 +1,11 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=128';
-import { WGSL } from './physics-bg.js?v=128';
-import { t, getLang } from './i18n.js?v=128';
-import { firestore } from './auth.js?v=128';
-import { unlockAudio, beep } from './sound.js?v=128';
+import { createGpuView } from './gpu-view.js?v=129';
+import { WGSL } from './physics-bg.js?v=129';
+import { t, getLang } from './i18n.js?v=129';
+import { firestore } from './auth.js?v=129';
+import { unlockAudio, beep } from './sound.js?v=129';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
@@ -97,10 +97,10 @@ function stopRun() {   // 途中でやめる: ここまでの進み具合を残�
   if (x) { x.pct = Math.max(x.pct, Math.min(99, Math.floor(elapsed / run.total * 100))); saveLog(x.title, Math.floor(elapsed / 60000)); }
   run = null; saveRun(); announce(null); save(); render();
 }
-function finishRun() {
-  const x = tasks.find(q => q.id === run?.id), total = run?.total || 0;
+function finishRun(early) {   // early: 時間より早く終わったとき(記録するのは、実際にやった時間)
+  const x = tasks.find(q => q.id === run?.id), total = run?.total || 0, spent = early ? total - leftMs() : total;
   run = null; saveRun(); announce(null);
-  if (x) { x.pct = 100; x.done = true; save(); saveLog(x.title, Math.round(total / 60000)); }
+  if (x) { x.pct = 100; x.done = true; save(); saveLog(x.title, early ? Math.floor(spent / 60000) : Math.round(total / 60000)); }
   beep(); render();
 }
 const mmss = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return `${h ? h + ':' : ''}${String(Math.floor(s % 3600 / 60)).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -117,7 +117,7 @@ function runPanelHtml() {
   const p = Math.floor((run.total - leftMs()) / run.total * 100);
   return `<div class="td-run" id="td-run"><div class="td-runmain"><b>${esc(x.title)}</b><span>${x.start}–${x.end} · ${esc(t('td.minutes', { n: Math.round(run.total / 60000) }))}</span></div>
     <div class="td-runclock" id="td-runtime">${mmss(leftMs())}</div><div class="td-runbar"><i id="td-runbar" style="width:${p}%"></i></div><b class="td-runpct" id="td-runpct">${p}%</b>
-    <button type="button" class="td-pill sm" data-runpause>${esc(run.paused === null ? t('td.pause') : t('td.resume'))}</button><button type="button" class="td-pill sm danger" data-runstop>${esc(t('td.stopSave'))}</button></div>`;
+    <button type="button" class="td-pill sm" data-runpause>${esc(run.paused === null ? t('td.pause') : t('td.resume'))}</button><button type="button" class="td-pill sm danger" data-runstop>${esc(t('td.stopSave'))}</button><button type="button" class="td-pill sm ok" data-rundone>${esc(t('td.done100'))}</button></div>`;
 }
 function tickRun() {
   if (!run) return;
@@ -223,6 +223,7 @@ function wire() {
     if (e.target.closest('[data-runclear]')) { ready = ''; render(); return; }
     if (e.target.closest('[data-runpause]')) { pauseRun(); return; }
     if (e.target.closest('[data-runstop]')) { stopRun(); return; }
+    if (e.target.closest('[data-rundone]')) { if (run && confirm(t('td.confirmDone'))) finishRun(true); return; }   // 早く終わったとき: 確認してから、100%にする
     const ed = e.target.closest('[data-edit]');
     if (ed) { editId = ed.dataset.edit; render(); $('td-title')?.focus({ preventScroll: true }); stage.querySelector('.td-form')?.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-cancel]')) { editId = ''; render(); return; }

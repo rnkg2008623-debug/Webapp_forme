@@ -1,9 +1,9 @@
 // Log manually: タイトル・作業時間・説明を入力して「完了」を押すと、学習ログ(学習時間)として記録する。右に、自分の最近のログ。
-import { firestore } from './auth.js?v=128';
-import { onLogs, mineLogs } from './logs-store.js?v=128';
-import { relativeTime } from './stats.js?v=128';
-import { t, getLang, duration } from './i18n.js?v=128';
-import { fieldsToMinutes } from './timer.js?v=128';
+import { firestore } from './auth.js?v=129';
+import { onLogs, mineLogs } from './logs-store.js?v=129';
+import { relativeTime } from './stats.js?v=129';
+import { t, getLang, duration } from './i18n.js?v=129';
+import { fieldsToMinutes } from './timer.js?v=129';
 
 const $ = id => document.getElementById(id);
 const pad2 = n => String(n).padStart(2, '0');

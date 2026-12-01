@@ -71,3 +71,4 @@ body[data-view="todo"] #todo-view { display: block; animation: page-in .5s ease 
 .td-pct:empty { display: none; }
 .td-pct { top: auto !important; bottom: 2px; right: 5px; } .td-block small { overflow: hidden; text-overflow: ellipsis; padding-right: 3.4em; }
 .td-run.ready { grid-template-columns: minmax(10em, 1.4fr) auto 2fr auto auto auto; } .td-runhint { opacity: .7; font-size: 1.1em; } .td-block.picked { box-shadow: 0 0 0 2px #ffd98a, 0 0 18px var(--c); }
+.td-run { grid-template-columns: minmax(10em, 1.4fr) auto 2fr auto auto auto auto; } .td-run.ready { grid-template-columns: minmax(10em, 1.4fr) auto 2fr auto auto auto; } .td-pill.ok { border-color: #6ee7a0; color: #9fe8b9; } .td-pill.ok:hover { background: rgba(110, 231, 160, .15); box-shadow: 0 0 16px rgba(110, 231, 160, .6); }

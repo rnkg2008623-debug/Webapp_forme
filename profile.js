@@ -1,13 +1,13 @@
 // プロフィール画面: 自分の情報、学習の集計、日ごとの学習時間のグラフ、Log history
-import { firestore } from './auth.js?v=128';
-import { formatCode, socialMessage } from './social.js?v=128';
-import { t, logMeta } from './i18n.js?v=128';
-import { errorMessage } from './auth.js?v=128';
-import { loadImage } from './avatar-image.js?v=128';
-import { openCropper } from './crop.js?v=128';
-import { onState, editMyProfile, makeAvatar } from './friends-ui.js?v=128';
-import { BY_ID, applyDeco, applyPlate } from './gacha-items.js?v=128';
-import { computeStats, dailySeries, niceScale, relativeTime, sampleLogs } from './stats.js?v=128';
+import { firestore } from './auth.js?v=129';
+import { formatCode, socialMessage } from './social.js?v=129';
+import { t, logMeta } from './i18n.js?v=129';
+import { errorMessage } from './auth.js?v=129';
+import { loadImage } from './avatar-image.js?v=129';
+import { openCropper } from './crop.js?v=129';
+import { onState, editMyProfile, makeAvatar } from './friends-ui.js?v=129';
+import { BY_ID, applyDeco, applyPlate } from './gacha-items.js?v=129';
+import { computeStats, dailySeries, niceScale, relativeTime, sampleLogs } from './stats.js?v=129';
 
 const $ = id => document.getElementById(id);
 const el = (tag, className, text) => {
