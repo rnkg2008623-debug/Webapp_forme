@@ -1,11 +1,11 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=127';
-import { WGSL } from './physics-bg.js?v=127';
-import { t, getLang } from './i18n.js?v=127';
-import { firestore } from './auth.js?v=127';
-import { unlockAudio, beep } from './sound.js?v=127';
+import { createGpuView } from './gpu-view.js?v=128';
+import { WGSL } from './physics-bg.js?v=128';
+import { t, getLang } from './i18n.js?v=128';
+import { firestore } from './auth.js?v=128';
+import { unlockAudio, beep } from './sound.js?v=128';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
@@ -23,6 +23,7 @@ const DAY = 864e5;
 const d2n = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY : NaN; };
 const n2s = n => new Date(n * DAY).toISOString().slice(0, 10);
 const todayN = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
+const mondayOf = n => n - (((new Date(n * DAY).getUTCDay()) + 6) % 7);   // その日を含む週の月曜日
 const t2m = s => { const m = /^(\d{2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : NaN; };
 const m2t = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const fmtD = (n, o) => new Intl.DateTimeFormat(LOCALES[getLang()] || 'en-GB', { timeZone: 'UTC', ...o }).format(new Date(n * DAY));
@@ -208,7 +209,7 @@ function wire() {
     else { if (tasks.length >= MAX_TASKS) return msg(t('td.tooMany')); tasks.push({ id: rid(), title, date, start: s, end: en, done: false, pct: 0 }); }
     editId = ''; save();
     // 入れた日が、いまの7日間の外なら、その日を先頭にして見せる
-    if (!inRange({ date })) from = date;
+    if (!inRange({ date })) from = n2s(mondayOf(d2n(date)));
     render(false, false);
   });
   stage.addEventListener('click', e => {
@@ -226,8 +227,8 @@ function wire() {
     if (ed) { editId = ed.dataset.edit; render(); $('td-title')?.focus({ preventScroll: true }); stage.querySelector('.td-form')?.scrollIntoView({ block: 'nearest' }); return; }
     if (e.target.closest('[data-cancel]')) { editId = ''; render(); return; }
     const zm = e.target.closest('[data-zoom]'); if (zm) { setHW(HW + Number(zm.dataset.zoom) * 12); return; }
-    const sh = e.target.closest('[data-shift]'); if (sh) { from = n2s(d2n(from) + Number(sh.dataset.shift)); render(false); return; }
-    if (e.target.closest('[data-today]')) { from = n2s(todayN()); render(false); }
+    const sh = e.target.closest('[data-shift]'); if (sh) { from = n2s(mondayOf(d2n(from)) + Number(sh.dataset.shift)); render(false); return; }   // ‹7 / 7› は、いつも月曜はじまり
+    if (e.target.closest('[data-today]')) { from = n2s(mondayOf(todayN())); render(false); }
   });
   const setHW = v => { HW = Math.max(HW_MIN, Math.min(HW_MAX, Math.round(v))); try { localStorage.setItem('todo:hw', String(HW)); } catch { /* 無視 */ } render(); const r = $('td-hw'); if (r) r.focus({ preventScroll: true }); };
   stage.addEventListener('input', e => { if (e.target.id === 'td-hw') { HW = Number(e.target.value); try { localStorage.setItem('todo:hw', String(HW)); } catch { /* 無視 */ } const sc = stage.querySelector('.td-scroll'); const pos = sc ? [sc.scrollLeft, sc.scrollTop] : null; const keep = $('td-hw'); redrawCalendar(); if (pos) { const n = stage.querySelector('.td-scroll'); n.scrollLeft = pos[0]; n.scrollTop = pos[1]; } const v = $('td-hwv'); if (v) v.textContent = `${HW}px`; void keep; } });
@@ -248,7 +249,7 @@ const view = createGpuView(WGSL, now => {
 export const todo = { start: () => { punch = performance.now() / 1000; return view.start(host); }, stop: () => view.stop() };
 
 export function mountTodo(user) {
-  uid = user.uid; tasks = load(); from = n2s(todayN());
+  uid = user.uid; tasks = load(); from = n2s(mondayOf(todayN()));
   try { const r = JSON.parse(localStorage.getItem(runKey())); if (r && tasks.some(q => q.id === r.id) && r.total > 0) { run = r; if (run.paused === null) announce(run.endAt - run.total); } } catch { /* 無視 */ }
   render(false); wire();
   setInterval(tickRun, 250);
