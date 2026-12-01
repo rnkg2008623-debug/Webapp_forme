@@ -1,4 +1,4 @@
-import { gpuOff } from './gpu-pref.js?v=126';
+import { gpuOff } from './gpu-pref.js?v=127';
 // 全画面のフラグメントシェーダを1枚描くだけの、小さなWebGPUビュー(Test2 などで使う)。
 export function createGpuView(wgsl, extra) {   // extra(秒) → [c.x, c.y, c.z, c.w, b.z, b.w]
   let adapter = null, device = null, canvas = null, ctx = null, pipeline = null, buf = null, bind = null;

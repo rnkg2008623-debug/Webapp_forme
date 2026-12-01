@@ -1,11 +1,11 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=126';
-import { WGSL } from './physics-bg.js?v=126';
-import { t, getLang } from './i18n.js?v=126';
-import { firestore } from './auth.js?v=126';
-import { unlockAudio, beep } from './sound.js?v=126';
+import { createGpuView } from './gpu-view.js?v=127';
+import { WGSL } from './physics-bg.js?v=127';
+import { t, getLang } from './i18n.js?v=127';
+import { firestore } from './auth.js?v=127';
+import { unlockAudio, beep } from './sound.js?v=127';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
@@ -67,6 +67,7 @@ function lanesFor(list) {      // 時間が重なるものは、別の段に置�
 
 // ---- 予定をクリック → その予定の長さのタイマー。終わると 100% の完了に ----
 let run = null;   // { id, total(ms), endAt, paused: null | 残りms }
+let ready = '';   // クリックして選んだ予定(Start を押すまで、タイマーは始まらない)
 const runKey = () => `todo:run:${uid}`;
 const saveRun = () => { try { if (run) localStorage.setItem(runKey(), JSON.stringify(run)); else localStorage.removeItem(runKey()); } catch { /* 無視 */ } };
 const durMs = x => Math.min(720, Math.max(1, t2m(x.end) - t2m(x.start))) * 60000;
@@ -83,10 +84,8 @@ async function saveLog(title, minutes) {
 }
 function startRun(id) {
   const x = tasks.find(q => q.id === id); if (!x) return;
-  if (run && run.id === id) return;                                   // もう動いている
-  if (run && !confirm(t('td.confirmSwitch'))) return;
-  if (run) stopRun();
-  unlockAudio();
+  if (run) return;                                                    // 別のタイマーが動いている間は、始めない
+  ready = ''; unlockAudio();
   const total = durMs(x); run = { id, total, endAt: Date.now() + total, paused: null }; saveRun(); announce(Date.now());
   render();
 }
@@ -104,8 +103,15 @@ function finishRun() {
   beep(); render();
 }
 const mmss = ms => { const s = Math.ceil(ms / 1000), h = Math.floor(s / 3600); return `${h ? h + ':' : ''}${String(Math.floor(s % 3600 / 60)).padStart(h ? 2 : 1, '0')}:${String(s % 60).padStart(2, '0')}`; };
+function readyPanelHtml() {
+  const x = tasks.find(q => q.id === ready);
+  if (run || !x) return '';
+  return `<div class="td-run ready" id="td-run"><div class="td-runmain"><b>${esc(x.title)}</b><span>${x.start}–${x.end} · ${esc(t('td.minutes', { n: Math.round(durMs(x) / 60000) }))}</span></div>
+    <div class="td-runclock">${mmss(durMs(x))}</div><div class="td-runhint">${esc(t('td.pressStart'))}</div><b class="td-runpct">${x.done ? '100%' : x.pct + '%'}</b>
+    <button type="button" class="td-pill solid" data-runstart>${esc(t('td.start'))}</button><button type="button" class="td-pill sm" data-runclear>${esc(t('td.cancel'))}</button></div>`;
+}
 function runPanelHtml() {
-  if (!run) return '';
+  if (!run) return readyPanelHtml();
   const x = tasks.find(q => q.id === run.id); if (!x) return '';
   const p = Math.floor((run.total - leftMs()) / run.total * 100);
   return `<div class="td-run" id="td-run"><div class="td-runmain"><b>${esc(x.title)}</b><span>${x.start}–${x.end} · ${esc(t('td.minutes', { n: Math.round(run.total / 60000) }))}</span></div>
@@ -131,8 +137,8 @@ function calendarHtml() {
     const dayTasks = list.filter(x => d2n(x.date) === n), [lane, count] = lanesFor(dayTasks), wd = new Date(n * DAY).getUTCDay();
     const blocks = dayTasks.map(x => {
       const s = t2m(x.start), e = t2m(x.end), L = lane.get(x.id);
-      const pc = pctNow(x), live = run && run.id === x.id;
-      return `<button type="button" class="td-block${x.done ? ' done' : ''}${live ? ' live' : ''}${x.id === editId ? ' sel' : ''}" data-run="${x.id}" style="left:${(s / 60 - h0) * HW}px;width:${needW(x)}px;top:${4 + L * LANE}px;height:${LANE - 6}px;--c:${colorOf(x.title)}" title="${esc(x.title)} ${x.start}–${x.end} · ${esc(t('td.clickStart'))}"><i class="td-prog" style="width:${pc}%"></i><b>${esc(x.title)}</b><small>${x.start}–${x.end}</small><em class="td-pct">${pc > 0 || x.done ? `${x.done ? '✓ ' : ''}${pc}%` : ''}</em></button>`;
+      const pc = pctNow(x), live = run && run.id === x.id, picked = !run && ready === x.id;
+      return `<button type="button" class="td-block${x.done ? ' done' : ''}${live ? ' live' : ''}${picked ? ' picked' : ''}${x.id === editId ? ' sel' : ''}" data-run="${x.id}" style="left:${(s / 60 - h0) * HW}px;width:${needW(x)}px;top:${4 + L * LANE}px;height:${LANE - 6}px;--c:${colorOf(x.title)}" title="${esc(x.title)} ${x.start}–${x.end} · ${esc(t('td.clickStart'))}"><i class="td-prog" style="width:${pc}%"></i><b>${esc(x.title)}</b><small>${x.start}–${x.end}</small><em class="td-pct">${pc > 0 || x.done ? `${x.done ? '✓ ' : ''}${pc}%` : ''}</em></button>`;
     }).join('');
     const nowLine = n === today && nowMin() / 60 >= h0 && nowMin() / 60 <= h1 ? `<i class="td-now" style="left:${(nowMin() / 60 - h0) * HW}px"></i>` : '';
     return `<div class="td-day${n === today ? ' today' : ''}${wd === 0 || wd === 6 ? ' we' : ''}"><div class="td-dl"><b>${esc(fmtD(n, { weekday: 'short' }))}</b><span>${esc(fmtD(n, { month: 'numeric', day: 'numeric' }))}</span></div><div class="td-track" style="width:${cols * HW}px;height:${8 + count * LANE}px">${blocks}${nowLine}</div></div>`;
@@ -209,8 +215,11 @@ function wire() {
     const done = e.target.closest('[data-done]');
     if (done) { const x = tasks.find(q => q.id === done.dataset.done); if (x) { x.done = !x.done; x.pct = x.done ? 100 : 0; save(); render(); } return; }
     const del = e.target.closest('[data-del]');
-    if (del) { if (confirm(t('td.confirmDel'))) { if (run && run.id === del.dataset.del) { run = null; saveRun(); announce(null); } tasks = tasks.filter(q => q.id !== del.dataset.del); if (editId === del.dataset.del) editId = ''; save(); render(); } return; }
-    const rn = e.target.closest('[data-run]'); if (rn) { startRun(rn.dataset.run); return; }
+    if (del) { if (confirm(t('td.confirmDel'))) { if (ready === del.dataset.del) ready = ''; if (run && run.id === del.dataset.del) { run = null; saveRun(); announce(null); } tasks = tasks.filter(q => q.id !== del.dataset.del); if (editId === del.dataset.del) editId = ''; save(); render(); } return; }
+    const rn = e.target.closest('[data-run]');
+    if (rn) { if (!run) { ready = rn.dataset.run; render(); stage.querySelector('#td-run')?.scrollIntoView({ block: 'nearest' }); } return; }   // クリックは、選ぶだけ。Start で始まる
+    if (e.target.closest('[data-runstart]')) { startRun(ready); return; }
+    if (e.target.closest('[data-runclear]')) { ready = ''; render(); return; }
     if (e.target.closest('[data-runpause]')) { pauseRun(); return; }
     if (e.target.closest('[data-runstop]')) { stopRun(); return; }
     const ed = e.target.closest('[data-edit]');

@@ -70,3 +70,4 @@ body[data-view="todo"] #todo-view { display: block; animation: page-in .5s ease 
 @media (max-width: 900px) { .td-run { grid-template-columns: 1fr auto; } .td-runbar { grid-column: 1 / -1; } }
 .td-pct:empty { display: none; }
 .td-pct { top: auto !important; bottom: 2px; right: 5px; } .td-block small { overflow: hidden; text-overflow: ellipsis; padding-right: 3.4em; }
+.td-run.ready { grid-template-columns: minmax(10em, 1.4fr) auto 2fr auto auto auto; } .td-runhint { opacity: .7; font-size: 1.1em; } .td-block.picked { box-shadow: 0 0 0 2px #ffd98a, 0 0 18px var(--c); }
