@@ -1,14 +1,14 @@
 // AFK(ネオンのときだけ): タイマーを動かしている間、一定の間隔(初期設定10秒)で、自動でガチャを引く。
 // 景品は、プロフィールで使えるアイコンと、プロフィールの背景の飾り。図鑑で、どれを何個持っているか見られて、そこから使うものを選べる。
 // 回数や持ち物は、このブラウザに、アカウントごとに保存する。使うものに選んだ景品は、Firestore(プロフィール)に入るので、他の人にも見える。
-import { createGpuView } from './gpu-view.js?v=129';
-import { WGSL } from './physics-bg.js?v=129';
-import { firestore } from './auth.js?v=129';
-import { onState } from './friends-ui.js?v=129';
-import { unlockAudio, beep } from './sound.js?v=129';
-import { t, getLang } from './i18n.js?v=129';
-import { ITEMS, BY_ID, RATES_PCT, RARITIES, RARITY_LABEL, availableRarities, itemName, frameSample, applyDeco, plateImg } from './gacha-items.js?v=129';
-import { UPGRADES, UPGRADE_KEYS, MAX_LEVEL, newLevels, clampLevels, effect, intervalSec, nextCost, sellPrice, rollPulls, DAILY, WAKE, WEEKLY, normalizeQuests, studiedMinutes, weekStart, isWakeWindow } from './afk-eco.js?v=129';
+import { createGpuView } from './gpu-view.js?v=130';
+import { WGSL } from './physics-bg.js?v=130';
+import { firestore } from './auth.js?v=130';
+import { onState } from './friends-ui.js?v=130';
+import { unlockAudio, beep } from './sound.js?v=130';
+import { t, getLang } from './i18n.js?v=130';
+import { ITEMS, BY_ID, RATES_PCT, RARITIES, RARITY_LABEL, availableRarities, itemName, frameSample, applyDeco, plateImg } from './gacha-items.js?v=130';
+import { UPGRADES, UPGRADE_KEYS, MAX_LEVEL, newLevels, clampLevels, effect, intervalSec, nextCost, sellPrice, rollPulls, DAILY, WAKE, WEEKLY, normalizeQuests, studiedMinutes, weekStart, isWakeWindow } from './afk-eco.js?v=130';
 
 const host = document.getElementById('afk-view');
 const stage = document.getElementById('afk-stage');
@@ -32,7 +32,11 @@ function load() {
   } catch { /* 無視 */ }
   return blankData();
 }
-const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 2, ...data })); } catch { /* 無視 */ } publishSoon(); };
+// オーナーのアカウント(hireo559@gmail.com)だけ、全ての景品を持っている状態(図鑑がすべて開放される)。ほかのアカウントには、一切影響しない。
+const OWNER = 'hireo559@gmail.com';
+let isOwner = false;
+function unlockAllForOwner() { if (isOwner) for (const i of ITEMS) if (!(data.inv[i.id] > 0)) data.inv[i.id] = 1; }
+const save = () => { unlockAllForOwner(); try { localStorage.setItem(key(), JSON.stringify({ v: 2, ...data })); } catch { /* 無視 */ } publishSoon(); };
 // 持ち物を、Firestore(collections/{uid})にも書いて、他のプレイヤーが図鑑を見られるようにする(まとめて、少し遅らせて書く)
 let pubTimer = 0;
 function publishSoon() { clearTimeout(pubTimer); pubTimer = setTimeout(publish, 1500); }
@@ -244,6 +248,7 @@ function shopMsg(text, ok) {
 }
 function sellItem(id) {
   const it = BY_ID[id], n = data.inv[id] || 0; if (!it || !n) return;
+  if (isOwner && n === 1) { shopMsg(t('afk.ownerKeep')); return; }   // オーナーは、開放された1個を売れない(売るとコインを無限に増やせてしまうため)
   if (n === 1) {
     if (me[it.type] === id) { shopMsg(t('afk.sellEquipped')); return; }
     if (!confirm(t('afk.confirmLast'))) return;
@@ -410,6 +415,7 @@ export const afk = { start: () => { punch = performance.now() / 1000; return vie
 
 export function mountAfk(user, api) {
   uid = user.uid; social = api; data = load();
+  isOwner = String(user.email || '').trim().toLowerCase() === OWNER; unlockAllForOwner();
   build(); wire(); checkWake();
   window.addEventListener('pomodoro-gacha', e => bgSet(!!e.detail.on));
   window.addEventListener('study-session', e => { if (e.detail.source === 'pomodoro' && !e.detail.start) { bg.remain = 0; bgSet(false); } });
