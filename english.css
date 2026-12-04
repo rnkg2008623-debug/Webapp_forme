@@ -58,3 +58,7 @@ kbd { font: .75em var(--eg-serif); opacity: .6; border: 1px solid currentColor; 
 @media (prefers-reduced-motion: reduce) { .eg-page, body[data-view="english"] #english-view, .eg-card { animation: none; } }
 .eg-chip { display: inline-block; margin-left: .5em; padding: 0 .7em; border: 1px solid rgba(255, 255, 255, .5); border-radius: 1em; font: 500 .55em/1.7 var(--eg-serif); opacity: .85; vertical-align: middle; }
 .eg-ok { color: #9fe8b9; font-size: 1.1em; margin-right: .4em; }
+.eg-secs { display: flex; align-items: center; gap: .5em; flex-wrap: wrap; margin: -.4em 0 1.1em; }
+.eg-sec { max-width: 16em; padding: .45em 1.2em; border: 1px solid rgba(255, 255, 255, .5); border-radius: 2em; background: rgba(0, 0, 0, .55); font-size: 1.15em; transition: box-shadow .2s, background .2s; } .eg-sec span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eg-sec:hover { box-shadow: 0 0 14px rgba(255, 255, 255, .5); } .eg-sec.on { background: #fff; color: #08080c; font-weight: 600; box-shadow: 0 0 16px rgba(255, 255, 255, .45); } .eg-sec.add { padding: .35em .9em; font-size: 1.3em; line-height: 1; }
+.eg-secdel { margin-left: auto; padding: .35em .9em; font-size: 1em; border: 1px solid rgba(255, 120, 120, .7); border-radius: 2em; color: #ff9a9a; background: rgba(0, 0, 0, .45); } .eg-secdel:hover { background: rgba(255, 90, 90, .15); }

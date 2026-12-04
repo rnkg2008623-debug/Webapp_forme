@@ -1,9 +1,9 @@
 // English(ネオンのときだけ): 単語を CSV(English, meaning)で取り込んで、取り込みごとに「ボックス」(ラベルと日時つき)に分ける。
 // ボックスを選ぶと、カードのクイズ(中央に問題、下に4択)で復習できる。単語ごとに、答えた回数・正解数・正解率を記録して、Statistic で見られる。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=130';
-import { WGSL } from './physics-bg.js?v=130';
-import { t, getLang } from './i18n.js?v=130';
+import { createGpuView } from './gpu-view.js?v=131';
+import { WGSL } from './physics-bg.js?v=131';
+import { t, getLang } from './i18n.js?v=131';
 
 const host = document.getElementById('english-view');
 const stage = document.getElementById('english-stage');
@@ -32,7 +32,7 @@ export function parseCsv(text) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows.map(r => r.map(x => x.trim())).filter(r => r.some(x => x));
 }
-const HEADER_EN = /^(english|word|words|term|en|vocab|単語|英語)$/i, HEADER_MEAN = /^(meaning|meanings|japanese|translation|definition|means|ja|意味|日本語|訳)$/i;
+const HEADER_EN = /^(english|word|words|term|terms|en|vocab|front|question|q|問題|表|単語|英語)$/i, HEADER_MEAN = /^(meaning|meanings|japanese|translation|definition|means|back|answer|a|答え|裏|ja|意味|日本語|訳)$/i;
 export function wordsFromCsv(text) {
   let rows = parseCsv(text), skipped = 0, header = false;
   if (rows.length && HEADER_EN.test(rows[0][0] || '') && HEADER_MEAN.test(rows[0][1] || '')) { rows = rows.slice(1); header = true; }
@@ -47,19 +47,28 @@ export function wordsFromCsv(text) {
 }
 
 // ---- データ ----
-let uid = '', data = { boxes: [] };
+let uid = '';
+// 構造: セクション(自分で作れる。最初は English)→ ボックス → 単語。いまのセクションの箱は、data.boxes で読み書きする
+const store = { sections: [], cur: '' };
+const sec = () => store.sections.find(x => x.id === store.cur) || store.sections[0];
+const data = { get boxes() { return sec().boxes; }, set boxes(v) { sec().boxes = v; } };
+const MAX_SECTIONS = 30;
 const key = () => `eng:v1:${uid}`;
+const cleanBoxes = list => (Array.isArray(list) ? list : []).slice(0, MAX_BOXES).map(b => ({
+  id: String(b.id || rid()), title: String(b.title || '').slice(0, 60), label: String(b.label || '').slice(0, 40), at: Number(b.at) || Date.now(),
+  words: (Array.isArray(b.words) ? b.words : []).slice(0, MAX_WORDS_BOX).map(w => ({ id: String(w.id || rid()), en: String(w.en || '').slice(0, MAX_LEN), mean: String(w.mean || '').slice(0, MAX_LEN),
+    n: Math.max(0, Math.floor(+w.n) || 0), ok: Math.max(0, Math.min(Math.floor(+w.n) || 0, Math.floor(+w.ok) || 0)), last: Number(w.last) || 0, streak: Math.max(0, Math.floor(+w.streak) || 0) })).filter(w => w.en && w.mean) }));
 function load() {
+  let secs = [], cur = '';
   try {
     const d = JSON.parse(localStorage.getItem(key()));
-    if (d && Array.isArray(d.boxes)) return { boxes: d.boxes.slice(0, MAX_BOXES).map(b => ({
-      id: String(b.id || rid()), title: String(b.title || '').slice(0, 60), label: String(b.label || '').slice(0, 40), at: Number(b.at) || Date.now(),
-      words: (Array.isArray(b.words) ? b.words : []).slice(0, MAX_WORDS_BOX).map(w => ({ id: String(w.id || rid()), en: String(w.en || '').slice(0, MAX_LEN), mean: String(w.mean || '').slice(0, MAX_LEN),
-        n: Math.max(0, Math.floor(+w.n) || 0), ok: Math.max(0, Math.min(Math.floor(+w.n) || 0, Math.floor(+w.ok) || 0)), last: Number(w.last) || 0, streak: Math.max(0, Math.floor(+w.streak) || 0) })).filter(w => w.en && w.mean) })) };
+    if (d && Array.isArray(d.sections)) { secs = d.sections.slice(0, MAX_SECTIONS).map(x => ({ id: String(x.id || rid()), name: String(x.name || '').slice(0, 30) || 'FlashCard', boxes: cleanBoxes(x.boxes) })); cur = d.cur; }
+    else if (d && Array.isArray(d.boxes)) secs = [{ id: rid(), name: 'English', boxes: cleanBoxes(d.boxes) }];   // 前の形(セクションなし)→ English セクションへ
   } catch { /* 無視 */ }
-  return { boxes: [] };
+  if (!secs.length) secs = [{ id: rid(), name: 'English', boxes: [] }];
+  store.sections = secs; store.cur = secs.some(x => x.id === cur) ? cur : secs[0].id;
 }
-const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 1, ...data })); return true; } catch { return false; } };
+const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 2, sections: store.sections, cur: store.cur })); return true; } catch { return false; } };
 const allWords = () => data.boxes.flatMap(b => b.words);
 const acc = w => (w.n ? w.ok / w.n : null);
 const pct = v => (v === null ? '–' : `${Math.round(v * 100)}%`);
@@ -109,6 +118,11 @@ function nextQ() {
 
 // ---- 描画 ----
 const tabsHtml = () => `<div class="eg-tabs" role="tablist">${[['boxes', t('eg.tabBoxes')], ['import', t('eg.tabImport')], ['stats', t('eg.tabStats')]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k && !quiz ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
+function secBarHtml() {
+  if (quiz) return '';
+  const btns = store.sections.map(x => `<button type="button" class="eg-sec${x.id === store.cur ? ' on' : ''}" data-sec="${x.id}" title="${esc(t('eg.renameSecHint'))}"><span>${esc(x.name)}</span></button>`).join('');
+  return `<div class="eg-secs" role="tablist" aria-label="${esc(t('eg.sections'))}">${btns}<button type="button" class="eg-sec add" data-addsec aria-label="${esc(t('eg.addSection'))}" title="${esc(t('eg.addSection'))}">+</button>${store.sections.length > 1 ? `<button type="button" class="eg-secdel" data-delsec title="${esc(t('eg.deleteSection'))}">${esc(t('eg.deleteSection'))}</button>` : ''}</div>`;
+}
 function boxesHtml() {
   if (!data.boxes.length) return `<div class="eg-empty"><p>${esc(t('eg.noBoxes'))}</p><button type="button" class="eg-pill solid" data-tab="import">${esc(t('eg.goImport'))}</button></div>`;
   const list = [...data.boxes].sort((a, b) => b.at - a.at);
@@ -170,14 +184,14 @@ function statsHtml() {
     <p class="eg-note">${esc(t('eg.masteredNote'))}</p>
     ${data.boxes.length ? `<h3>${esc(t('eg.perBox'))}</h3><div class="eg-tablewrap"><table class="eg-table"><thead><tr><th>${esc(t('eg.boxTitle'))}</th><th>${esc(t('eg.importedAt'))}</th><th>${esc(t('eg.words'))}</th><th>${esc(t('eg.answers'))}</th><th>${esc(t('eg.accuracy'))}</th><th>${esc(t('eg.mastered'))}</th></tr></thead><tbody>${boxRows}</tbody></table></div>` : ''}
     <h3>${esc(t('eg.perWord'))}</h3><div class="eg-filters"><select id="eg-statbox"><option value="all">${esc(t('eg.allBoxes'))}</option>${[...data.boxes].sort((a, b) => b.at - a.at).map(b => `<option value="${b.id}" ${b.id === statBox ? 'selected' : ''}>${esc(boxName(b))} · ${esc(fmtD(b.at))}</option>`).join('')}</select><input id="eg-statq" type="search" value="${esc(statQ)}" placeholder="${esc(t('eg.search'))}"></div>
-    <div class="eg-tablewrap"><table class="eg-table words"><thead><tr>${th('en', 'English')}<th>${esc(t('eg.meaning'))}</th>${th('n', t('eg.answers'))}${th('ok', t('eg.correct'))}${th('wrong', t('eg.incorrect'))}${th('acc', t('eg.accuracy'))}${th('last', t('eg.lastAns'))}</tr></thead><tbody>${shown.map(({ w }) => { const a = acc(w); return `<tr><td class="en">${esc(w.en)}</td><td>${esc(w.mean)}</td><td>${w.n}</td><td>${w.ok}</td><td>${w.n - w.ok}</td><td class="accell"><span class="eg-mini"><i style="width:${a === null ? 0 : a * 100}%" class="${a !== null && a < 0.7 ? 'low' : ''}"></i></span>${pct(a)}</td><td>${esc(fmtD(w.last))}</td></tr>`; }).join('') || `<tr><td colspan="7" class="none">${esc(t('eg.noWords'))}</td></tr>`}</tbody></table></div>
+    <div class="eg-tablewrap"><table class="eg-table words"><thead><tr>${th('en', t('eg.front'))}<th>${esc(t('eg.meaning'))}</th>${th('n', t('eg.answers'))}${th('ok', t('eg.correct'))}${th('wrong', t('eg.incorrect'))}${th('acc', t('eg.accuracy'))}${th('last', t('eg.lastAns'))}</tr></thead><tbody>${shown.map(({ w }) => { const a = acc(w); return `<tr><td class="en">${esc(w.en)}</td><td>${esc(w.mean)}</td><td>${w.n}</td><td>${w.ok}</td><td>${w.n - w.ok}</td><td class="accell"><span class="eg-mini"><i style="width:${a === null ? 0 : a * 100}%" class="${a !== null && a < 0.7 ? 'low' : ''}"></i></span>${pct(a)}</td><td>${esc(fmtD(w.last))}</td></tr>`; }).join('') || `<tr><td colspan="7" class="none">${esc(t('eg.noWords'))}</td></tr>`}</tbody></table></div>
     ${rows.length > shown.length ? `<div class="eg-btns"><button type="button" class="eg-pill sm" data-more>${esc(t('eg.more', { n: rows.length - shown.length }))}</button></div>` : ''}</div>`;
 }
 function render() {
   const keepScroll = stage.scrollTop;
   let body;
   if (quiz) body = quizHtml(); else if (setupId) body = setupHtml(); else body = tab === 'boxes' ? boxesHtml() : tab === 'import' ? importHtml() : statsHtml();
-  stage.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>English <em>Cards</em></h2><p>${esc(t('eg.sub'))}</p></div>${tabsHtml()}</header>${body}</div>`;
+  stage.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>Flash<em>Card</em></h2><p>${esc(t('eg.sub'))}</p></div>${tabsHtml()}</header>${secBarHtml()}${body}</div>`;
   stage.scrollTop = keepScroll;
   if (tab === 'import' && !quiz && !setupId) updatePreview();
 }
@@ -197,6 +211,16 @@ function wire() {
   stage.addEventListener('click', e => {
     const q = sel => e.target.closest(sel);
     let x;
+    if ((x = q('[data-sec]'))) {
+      if (e.detail >= 2) { const sc = store.sections.find(z => z.id === x.dataset.sec); const v = (prompt(t('eg.renameSection'), sc?.name || '') ?? '').trim().slice(0, 30); if (sc && v) { sc.name = v; save(); render(); } return; }
+      if (x.dataset.sec !== store.cur) { store.cur = x.dataset.sec; statBox = 'all'; statQ = ''; statShow = 100; impText = ''; impLabel = ''; impTitle = ''; setupId = ''; save(); render(); } return;
+    }
+    if (q('[data-addsec]')) {
+      if (store.sections.length >= MAX_SECTIONS) return;
+      const v = (prompt(t('eg.newSection'), '') ?? '').trim().slice(0, 30); if (!v) return;
+      const n = { id: rid(), name: v, boxes: [] }; store.sections.push(n); store.cur = n.id; statBox = 'all'; statQ = ''; tab = 'boxes'; setupId = ''; save(); render(); return;
+    }
+    if (q('[data-delsec]')) { if (store.sections.length > 1 && confirm(t('eg.confirmDelSection', { n: sec().name }))) { store.sections = store.sections.filter(z => z.id !== store.cur); store.cur = store.sections[0].id; statBox = 'all'; setupId = ''; tab = 'boxes'; save(); render(); } return; }
     if ((x = q('[data-tab]'))) { tab = x.dataset.tab; quiz = null; setupId = ''; impMsg = ''; render(); return; }
     if ((x = q('[data-study]'))) { setupId = x.dataset.study; render(); return; }
     if ((x = q('[data-start]'))) { const o = { dir: $('eg-dir').value, mode: $('eg-mode').value, count: Number($('eg-count').value) }; startQuiz(x.dataset.start, o); if (quiz) quiz.opt = o; return; }
@@ -250,4 +274,4 @@ const view = createGpuView(WGSL, now => {
 });
 export const english = { start: () => { punch = performance.now() / 1000; return view.start(host); }, stop: () => view.stop() };
 
-export function mountEnglish(user) { uid = user.uid; data = load(); render(); wire(); }
+export function mountEnglish(user) { uid = user.uid; load(); render(); wire(); }
