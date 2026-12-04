@@ -1,9 +1,9 @@
 // English(ネオンのときだけ): 単語を CSV(English, meaning)で取り込んで、取り込みごとに「ボックス」(ラベルと日時つき)に分ける。
 // ボックスを選ぶと、カードのクイズ(中央に問題、下に4択)で復習できる。単語ごとに、答えた回数・正解数・正解率を記録して、Statistic で見られる。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=131';
-import { WGSL } from './physics-bg.js?v=131';
-import { t, getLang } from './i18n.js?v=131';
+import { createGpuView } from './gpu-view.js?v=132';
+import { WGSL } from './physics-bg.js?v=132';
+import { t, getLang } from './i18n.js?v=132';
 
 const host = document.getElementById('english-view');
 const stage = document.getElementById('english-stage');
@@ -194,6 +194,7 @@ function render() {
   stage.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>Flash<em>Card</em></h2><p>${esc(t('eg.sub'))}</p></div>${tabsHtml()}</header>${secBarHtml()}${body}</div>`;
   stage.scrollTop = keepScroll;
   if (tab === 'import' && !quiz && !setupId) updatePreview();
+  render2();
 }
 function updatePreview() {
   const ta = $('eg-text'), pv = $('eg-preview'); if (!ta || !pv) return;
@@ -274,4 +275,98 @@ const view = createGpuView(WGSL, now => {
 });
 export const english = { start: () => { punch = performance.now() / 1000; return view.start(host); }, stop: () => view.stop() };
 
-export function mountEnglish(user) { uid = user.uid; load(); render(); wire(); }
+
+// ================= FlashCard 2: ふつうのフラッシュカード =================
+// カードをクリックして裏返し、答えを見て、合っていたかどうかを自分で決める。ボックス・セクションは、FlashCard と同じ(成績も共通)。
+const host2 = document.getElementById('flash2-view'), stage2 = document.getElementById('flash2-stage');
+let fs = null, fsetup = '';     // fs: 学習中 { boxId, cards:[{id,dir}], i, flipped, right, missed:[], done, opt }
+function fStart(boxId, opt) {
+  const box = data.boxes.find(b => b.id === boxId); if (!box) return;
+  let list = box.words;
+  if (opt.mode === 'weak') { const weak = list.filter(w => w.n < 3 || w.ok / w.n < 0.7); if (weak.length) list = weak; }
+  list = shuffle(list); if (opt.count > 0) list = list.slice(0, opt.count);
+  fs = { boxId, cards: list.map(w => ({ id: w.id, dir: opt.dir === 'mixed' ? (Math.random() < 0.5 ? 'f2b' : 'b2f') : opt.dir })), i: 0, flipped: false, right: 0, missed: [], done: false, opt };
+  fsetup = ''; render2();
+}
+function fFlip() { if (fs && !fs.done) { fs.flipped = !fs.flipped; render2(); } }
+function fJudge(ok) {
+  if (!fs || fs.done || !fs.flipped) return;
+  const c = fs.cards[fs.i], w = data.boxes.find(b => b.id === fs.boxId)?.words.find(x => x.id === c.id);
+  if (w) { w.n++; w.last = Date.now(); if (ok) { w.ok++; w.streak++; } else w.streak = 0; save(); }
+  if (ok) fs.right++; else fs.missed.push(c.id);
+  if (fs.i + 1 >= fs.cards.length) fs.done = true; else { fs.i++; fs.flipped = false; }
+  render2();
+}
+function secBar2() {
+  if (fs) return '';
+  const btns = store.sections.map(x => `<button type="button" class="eg-sec${x.id === store.cur ? ' on' : ''}" data-sec="${x.id}" title="${esc(t('eg.renameSecHint'))}"><span>${esc(x.name)}</span></button>`).join('');
+  return `<div class="eg-secs">${btns}<button type="button" class="eg-sec add" data-addsec title="${esc(t('eg.addSection'))}">+</button>${store.sections.length > 1 ? `<button type="button" class="eg-secdel" data-delsec>${esc(t('eg.deleteSection'))}</button>` : ''}</div>`;
+}
+function f2Boxes() {
+  if (!data.boxes.length) return `<div class="eg-empty"><p>${esc(t('f2.noBoxes'))}</p></div>`;
+  return [...data.boxes].sort((a, b) => b.at - a.at).map(b => { const s = boxStat(b);
+    return `<article class="eg-box"><div class="eg-boxtop"><h4>${esc(boxName(b))}${b.title && b.label ? ` <span class="eg-chip">${esc(b.label)}</span>` : ''}</h4><time>${esc(fmtDT(b.at))}</time></div>
+      <div class="eg-boxnums"><span><b>${b.words.length}</b>${esc(t('eg.words'))}</span><span><b>${pct(s.acc)}</b>${esc(t('eg.accuracy'))}</span><span><b>${s.mastered}</b>${esc(t('eg.mastered'))}</span></div>
+      <div class="eg-boxbtns"><button type="button" class="eg-pill solid sm" data-fstudy="${b.id}" ${b.words.length ? '' : 'disabled'}>${esc(t('eg.study'))}</button></div></article>`; }).join('');
+}
+function f2Setup() {
+  const b = data.boxes.find(x => x.id === fsetup); if (!b) return '';
+  const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  return `<div class="eg-setup"><h3>${esc(boxName(b))} <small>${b.words.length} ${esc(t('eg.words'))}</small></h3>
+    <label>${esc(t('eg.dir'))}${sel('f2-dir', [['f2b', t('eg.dirEn')], ['b2f', t('eg.dirMean')], ['mixed', t('eg.dirMixed')]], 'f2b')}</label>
+    <label>${esc(t('eg.mode'))}${sel('f2-mode', [['all', t('eg.modeAll')], ['weak', t('eg.modeWeak')]], 'all')}</label>
+    <label>${esc(t('eg.count'))}${sel('f2-count', [[10, '10'], [20, '20'], [50, '50'], [0, t('eg.countAll')]], b.words.length <= 20 ? 0 : 20)}</label>
+    <div class="eg-btns"><button type="button" class="eg-pill solid" data-fgo="${b.id}">${esc(t('eg.start'))}</button><button type="button" class="eg-pill" data-fcancel>${esc(t('eg.cancel'))}</button></div></div>`;
+}
+function f2Session() {
+  if (fs.done) {
+    const n = fs.cards.length, byId = Object.fromEntries(allWords().map(w => [w.id, w]));
+    const missed = fs.missed.length ? `<h4>${esc(t('eg.missed'))}</h4><ul class="eg-missed">${fs.missed.map(id => byId[id] ? `<li><b>${esc(byId[id].en)}</b><span>${esc(byId[id].mean)}</span><em></em></li>` : '').join('')}</ul>` : `<p class="eg-perfect">${esc(t('f2.allKnown'))}</p>`;
+    return `<div class="eg-result"><h3>${esc(t('eg.result'))}</h3><div class="eg-score"><b>${fs.right}</b> / ${n}<small>${n ? Math.round(fs.right / n * 100) : 0}%</small></div>${missed}
+      <div class="eg-btns">${fs.missed.length ? `<button type="button" class="eg-pill solid" data-fretrymiss>${esc(t('f2.retryMissed'))}</button>` : ''}<button type="button" class="eg-pill${fs.missed.length ? '' : ' solid'}" data-fretry>${esc(t('eg.retry'))}</button><button type="button" class="eg-pill" data-fquit>${esc(t('eg.backBoxes'))}</button></div></div>`;
+  }
+  const c = fs.cards[fs.i], w = data.boxes.find(b => b.id === fs.boxId)?.words.find(x => x.id === c.id); if (!w) { fs = null; return f2Boxes(); }
+  const front = c.dir === 'f2b' ? w.en : w.mean, back = c.dir === 'f2b' ? w.mean : w.en;
+  return `<div class="eg-quizbar"><button type="button" class="eg-pill sm" data-fquit>${esc(t('eg.quit'))}</button><div class="eg-prog"><i style="width:${(fs.i + (fs.flipped ? 0.5 : 0)) / fs.cards.length * 100}%"></i></div><span>${fs.i + 1} / ${fs.cards.length} · ${fs.right} ✓</span></div>
+    <div class="f2-scene"><button type="button" class="f2-card${fs.flipped ? ' flipped' : ''}" data-fflip aria-label="${esc(t('f2.flip'))}"><span class="f2-face f2-front"><small>${esc(t('f2.front'))}</small><b>${esc(front)}</b><em>${esc(t('f2.tapFlip'))}</em></span><span class="f2-face f2-back"><small>${esc(t('f2.back'))}</small><b>${esc(back)}</b></span></button></div>
+    <div class="f2-judge${fs.flipped ? ' on' : ''}"><p>${esc(t('f2.ask'))}</p><div class="eg-btns"><button type="button" class="eg-pill bad" data-fno ${fs.flipped ? '' : 'disabled'}>✗ ${esc(t('f2.no'))} <kbd>←</kbd></button><button type="button" class="eg-pill good" data-fyes ${fs.flipped ? '' : 'disabled'}>✓ ${esc(t('f2.yes'))} <kbd>→</kbd></button></div></div>`;
+}
+function render2() {
+  if (!stage2) return;
+  const keep = stage2.scrollTop;
+  const body = fs ? f2Session() : fsetup ? f2Setup() : f2Boxes();
+  stage2.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>Flash<em>Card 2</em></h2><p>${esc(t('f2.sub'))}</p></div></header>${secBar2()}${body}</div>`;
+  stage2.scrollTop = keep;
+}
+function wire2() {
+  if (!stage2) return;
+  stage2.addEventListener('click', e => {
+    const q = sel => e.target.closest(sel); let x;
+    if ((x = q('[data-sec]'))) {
+      if (e.detail >= 2) { const sc = store.sections.find(z => z.id === x.dataset.sec); const v = (prompt(t('eg.renameSection'), sc?.name || '') ?? '').trim().slice(0, 30); if (sc && v) { sc.name = v; save(); render(); } return; }
+      if (x.dataset.sec !== store.cur) { store.cur = x.dataset.sec; statBox = 'all'; setupId = ''; fsetup = ''; save(); render(); } return;
+    }
+    if (q('[data-addsec]')) { if (store.sections.length >= MAX_SECTIONS) return; const v = (prompt(t('eg.newSection'), '') ?? '').trim().slice(0, 30); if (!v) return; const n = { id: rid(), name: v, boxes: [] }; store.sections.push(n); store.cur = n.id; statBox = 'all'; tab = 'boxes'; setupId = ''; fsetup = ''; save(); render(); return; }
+    if (q('[data-delsec]')) { if (store.sections.length > 1 && confirm(t('eg.confirmDelSection', { n: sec().name }))) { store.sections = store.sections.filter(z => z.id !== store.cur); store.cur = store.sections[0].id; statBox = 'all'; setupId = ''; fsetup = ''; tab = 'boxes'; save(); render(); } return; }
+    if ((x = q('[data-fstudy]'))) { fsetup = x.dataset.fstudy; render2(); return; }
+    if (q('[data-fcancel]')) { fsetup = ''; render2(); return; }
+    if ((x = q('[data-fgo]'))) { const o = { dir: $('f2-dir').value, mode: $('f2-mode').value, count: Number($('f2-count').value) }; fStart(x.dataset.fgo, o); return; }
+    if (q('[data-fflip]')) { fFlip(); return; }
+    if (q('[data-fyes]')) { fJudge(true); return; }
+    if (q('[data-fno]')) { fJudge(false); return; }
+    if (q('[data-fquit]')) { fs = null; fsetup = ''; render2(); return; }
+    if (q('[data-fretry]')) { fStart(fs.boxId, fs.opt); return; }
+    if (q('[data-fretrymiss]')) { const ids = new Set(fs.missed), box = data.boxes.find(b => b.id === fs.boxId); const cards = shuffle(box.words.filter(w => ids.has(w.id))).map(w => ({ id: w.id, dir: fs.opt.dir === 'mixed' ? (Math.random() < 0.5 ? 'f2b' : 'b2f') : fs.opt.dir })); fs = { boxId: fs.boxId, cards, i: 0, flipped: false, right: 0, missed: [], done: false, opt: fs.opt }; render2(); }
+  });
+  document.addEventListener('keydown', e => {
+    if (document.body.dataset.view !== 'flash2' || !fs || fs.done || e.target.closest('input, textarea, select')) return;
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowUp' || e.key === 'ArrowDown') { fFlip(); e.preventDefault(); }
+    else if (e.key === 'ArrowRight' || e.key === '1') { fJudge(true); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' || e.key === '2') { fJudge(false); e.preventDefault(); }
+  });
+  window.addEventListener('langchange', () => render2());
+}
+const view2 = createGpuView(WGSL, now => { const x = Math.min(1, Math.max(0, (now - punch) / 1.1)); return [0, 0, now - punch, x < 1 ? Math.sin(Math.PI * x) * 0.9 : 0]; });
+export const flash2 = { start: () => { punch = performance.now() / 1000; return view2.start(host2); }, stop: () => view2.stop() };
+
+export function mountEnglish(user) { uid = user.uid; load(); render(); wire(); wire2(); }
