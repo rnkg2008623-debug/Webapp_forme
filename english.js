@@ -1,9 +1,9 @@
 // English(ネオンのときだけ): 単語を CSV(English, meaning)で取り込んで、取り込みごとに「ボックス」(ラベルと日時つき)に分ける。
 // ボックスを選ぶと、カードのクイズ(中央に問題、下に4択)で復習できる。単語ごとに、答えた回数・正解数・正解率を記録して、Statistic で見られる。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=132';
-import { WGSL } from './physics-bg.js?v=132';
-import { t, getLang } from './i18n.js?v=132';
+import { createGpuView } from './gpu-view.js?v=133';
+import { WGSL } from './physics-bg.js?v=133';
+import { t, getLang } from './i18n.js?v=133';
 
 const host = document.getElementById('english-view');
 const stage = document.getElementById('english-stage');
@@ -194,7 +194,6 @@ function render() {
   stage.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>Flash<em>Card</em></h2><p>${esc(t('eg.sub'))}</p></div>${tabsHtml()}</header>${secBarHtml()}${body}</div>`;
   stage.scrollTop = keepScroll;
   if (tab === 'import' && !quiz && !setupId) updatePreview();
-  render2();
 }
 function updatePreview() {
   const ta = $('eg-text'), pv = $('eg-preview'); if (!ta || !pv) return;
@@ -277,11 +276,25 @@ export const english = { start: () => { punch = performance.now() / 1000; return
 
 
 // ================= FlashCard 2: ふつうのフラッシュカード =================
-// カードをクリックして裏返し、答えを見て、合っていたかどうかを自分で決める。ボックス・セクションは、FlashCard と同じ(成績も共通)。
+// FlashCard(4択)とは、別のデータ。セクション・ボックス・単語は、ここで自分で入れる(保存先も別)。
+// カードをクリックして裏返し、答えを見て、合っていたかどうかを自分で決める。
 const host2 = document.getElementById('flash2-view'), stage2 = document.getElementById('flash2-stage');
-let fs = null, fsetup = '';     // fs: 学習中 { boxId, cards:[{id,dir}], i, flipped, right, missed:[], done, opt }
+const store2 = { sections: [], cur: '' };
+const sec2 = () => store2.sections.find(x => x.id === store2.cur) || store2.sections[0];
+const key2 = () => `eng2:v1:${uid}`;
+function load2() {
+  let secs = [], cur = '';
+  try {
+    const d = JSON.parse(localStorage.getItem(key2()));
+    if (d && Array.isArray(d.sections)) { secs = d.sections.slice(0, MAX_SECTIONS).map(x => ({ id: String(x.id || rid()), name: String(x.name || '').slice(0, 30) || 'FlashCard 2', boxes: cleanBoxes(x.boxes) })); cur = d.cur; }
+  } catch { /* 無視 */ }
+  if (!secs.length) secs = [{ id: rid(), name: t('f2.defaultSection'), boxes: [] }];
+  store2.sections = secs; store2.cur = secs.some(x => x.id === cur) ? cur : secs[0].id;
+}
+const save2 = () => { try { localStorage.setItem(key2(), JSON.stringify({ v: 1, sections: store2.sections, cur: store2.cur })); return true; } catch { return false; } };
+let fs = null, fsetup = '', ftab = 'boxes', fImpTitle = '', fImpLabel = '', fImpText = '', fImpMsg = '';
 function fStart(boxId, opt) {
-  const box = data.boxes.find(b => b.id === boxId); if (!box) return;
+  const box = sec2().boxes.find(b => b.id === boxId); if (!box) return;
   let list = box.words;
   if (opt.mode === 'weak') { const weak = list.filter(w => w.n < 3 || w.ok / w.n < 0.7); if (weak.length) list = weak; }
   list = shuffle(list); if (opt.count > 0) list = list.slice(0, opt.count);
@@ -291,26 +304,50 @@ function fStart(boxId, opt) {
 function fFlip() { if (fs && !fs.done) { fs.flipped = !fs.flipped; render2(); } }
 function fJudge(ok) {
   if (!fs || fs.done || !fs.flipped) return;
-  const c = fs.cards[fs.i], w = data.boxes.find(b => b.id === fs.boxId)?.words.find(x => x.id === c.id);
-  if (w) { w.n++; w.last = Date.now(); if (ok) { w.ok++; w.streak++; } else w.streak = 0; save(); }
+  const c = fs.cards[fs.i], w = sec2().boxes.find(b => b.id === fs.boxId)?.words.find(x => x.id === c.id);
+  if (w) { w.n++; w.last = Date.now(); if (ok) { w.ok++; w.streak++; } else w.streak = 0; save2(); }
   if (ok) fs.right++; else fs.missed.push(c.id);
   if (fs.i + 1 >= fs.cards.length) fs.done = true; else { fs.i++; fs.flipped = false; }
   render2();
 }
+const f2Tabs = () => `<div class="eg-tabs" role="tablist">${[['boxes', t('eg.tabBoxes')], ['import', t('eg.tabImport')]].map(([k, l]) => `<button type="button" role="tab" data-ftab="${k}" class="${ftab === k && !fs ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`;
 function secBar2() {
   if (fs) return '';
-  const btns = store.sections.map(x => `<button type="button" class="eg-sec${x.id === store.cur ? ' on' : ''}" data-sec="${x.id}" title="${esc(t('eg.renameSecHint'))}"><span>${esc(x.name)}</span></button>`).join('');
-  return `<div class="eg-secs">${btns}<button type="button" class="eg-sec add" data-addsec title="${esc(t('eg.addSection'))}">+</button>${store.sections.length > 1 ? `<button type="button" class="eg-secdel" data-delsec>${esc(t('eg.deleteSection'))}</button>` : ''}</div>`;
+  const btns = store2.sections.map(x => `<button type="button" class="eg-sec${x.id === store2.cur ? ' on' : ''}" data-sec="${x.id}" title="${esc(t('eg.renameSecHint'))}"><span>${esc(x.name)}</span></button>`).join('');
+  return `<div class="eg-secs">${btns}<button type="button" class="eg-sec add" data-addsec title="${esc(t('eg.addSection'))}">+</button>${store2.sections.length > 1 ? `<button type="button" class="eg-secdel" data-delsec>${esc(t('eg.deleteSection'))}</button>` : ''}</div>`;
 }
 function f2Boxes() {
-  if (!data.boxes.length) return `<div class="eg-empty"><p>${esc(t('f2.noBoxes'))}</p></div>`;
-  return [...data.boxes].sort((a, b) => b.at - a.at).map(b => { const s = boxStat(b);
-    return `<article class="eg-box"><div class="eg-boxtop"><h4>${esc(boxName(b))}${b.title && b.label ? ` <span class="eg-chip">${esc(b.label)}</span>` : ''}</h4><time>${esc(fmtDT(b.at))}</time></div>
-      <div class="eg-boxnums"><span><b>${b.words.length}</b>${esc(t('eg.words'))}</span><span><b>${pct(s.acc)}</b>${esc(t('eg.accuracy'))}</span><span><b>${s.mastered}</b>${esc(t('eg.mastered'))}</span></div>
-      <div class="eg-boxbtns"><button type="button" class="eg-pill solid sm" data-fstudy="${b.id}" ${b.words.length ? '' : 'disabled'}>${esc(t('eg.study'))}</button></div></article>`; }).join('');
+  const boxes = sec2().boxes;
+  if (!boxes.length) return `<div class="eg-empty"><p>${esc(t('f2.noBoxes'))}</p><button type="button" class="eg-pill solid" data-ftab="import">${esc(t('eg.goImport'))}</button></div>`;
+  return [...boxes].sort((a, b) => b.at - a.at).map(b => { const s = boxStat(b);
+    return `<article class="eg-box"><div class="eg-boxtop"><h4 data-frename="${b.id}" title="${esc(t('eg.renameHint'))}">${esc(boxName(b))}${b.title && b.label ? ` <span class="eg-chip">${esc(b.label)}</span>` : ''}</h4><time>${esc(fmtDT(b.at))}</time></div>
+      <div class="eg-boxnums"><span><b>${b.words.length}</b>${esc(t('eg.words'))}</span><span><b>${pct(s.acc)}</b>${esc(t('eg.accuracy'))}</span><span><b>${s.mastered}</b>${esc(t('eg.mastered'))}</span><span><b>${fmtN(s.n)}</b>${esc(t('eg.answers'))}</span></div>
+      <div class="eg-bar"><i style="width:${b.words.length ? s.mastered / b.words.length * 100 : 0}%"></i></div>
+      <div class="eg-boxbtns"><button type="button" class="eg-pill solid sm" data-fstudy="${b.id}" ${b.words.length ? '' : 'disabled'}>${esc(t('eg.study'))}</button><button type="button" class="eg-pill sm" data-fresetbox="${b.id}">${esc(t('eg.resetStats'))}</button><button type="button" class="eg-pill sm danger" data-fdelbox="${b.id}">${esc(t('eg.deleteBox'))}</button></div></article>`; }).join('');
+}
+function f2Import() {
+  return `<div class="eg-import"><h3>${esc(t('eg.importTitle'))}</h3><p class="eg-note">${esc(t('eg.importNote'))}</p>
+    <pre class="eg-sample">English,meaning\nabandon,見捨てる\nambiguous,あいまいな</pre>
+    <label class="eg-f"><span>${esc(t('eg.boxTitle'))}</span><input id="f2-title" maxlength="60" value="${esc(fImpTitle)}" placeholder="${esc(t('eg.titlePh'))}"></label>
+    <label class="eg-f"><span>${esc(t('eg.label'))}</span><input id="f2-label" maxlength="40" value="${esc(fImpLabel)}" placeholder="${esc(t('eg.labelPh'))}"></label>
+    <label class="eg-f"><span>${esc(t('eg.paste'))}</span><textarea id="f2-text" rows="9" placeholder="English,meaning">${esc(fImpText)}</textarea></label>
+    <div class="eg-btns"><label class="eg-pill file">${esc(t('eg.chooseFile'))}<input id="f2-file" type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label><button type="button" class="eg-pill solid" data-fimport>${esc(t('eg.import'))}</button></div>
+    <p class="eg-preview" id="f2-preview"></p><p class="eg-msg" id="f2-msg" role="status" ${fImpMsg ? '' : 'hidden'}>${esc(fImpMsg)}</p></div>`;
+}
+function f2Preview() { const ta = $('f2-text'), pv = $('f2-preview'); if (!ta || !pv) return; const r = wordsFromCsv(ta.value); pv.textContent = ta.value.trim() ? t('eg.found', { n: r.words.length, s: r.skipped }) : ''; }
+function f2DoImport() {
+  const title = $('f2-title').value.trim().slice(0, 60), label = $('f2-label').value.trim().slice(0, 40), r = wordsFromCsv($('f2-text').value);
+  const say = s => { fImpMsg = s; const m = $('f2-msg'); if (m) { m.textContent = s; m.hidden = !s; } };
+  if (!r.words.length) return say(t('eg.importNone'));
+  if (sec2().boxes.length >= MAX_BOXES) return say(t('eg.tooManyBoxes'));
+  const words = r.words.slice(0, MAX_WORDS_BOX);
+  sec2().boxes.push({ id: rid(), title: title || label || t('eg.defaultLabel'), label: title ? label : '', at: Date.now(), words });
+  if (!save2()) { sec2().boxes.pop(); return say(t('eg.saveFail')); }
+  fImpText = ''; fImpLabel = ''; fImpTitle = ''; fImpMsg = ''; ftab = 'boxes'; render2();
+  const m = document.createElement('p'); m.className = 'eg-msg ok'; m.textContent = t('eg.imported', { n: words.length, s: r.skipped }); stage2.querySelector('.eg-page').insertBefore(m, stage2.querySelector('.eg-page > :nth-child(3)'));
 }
 function f2Setup() {
-  const b = data.boxes.find(x => x.id === fsetup); if (!b) return '';
+  const b = sec2().boxes.find(x => x.id === fsetup); if (!b) return '';
   const sel = (id, opts, cur) => `<select id="${id}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   return `<div class="eg-setup"><h3>${esc(boxName(b))} <small>${b.words.length} ${esc(t('eg.words'))}</small></h3>
     <label>${esc(t('eg.dir'))}${sel('f2-dir', [['f2b', t('eg.dirEn')], ['b2f', t('eg.dirMean')], ['mixed', t('eg.dirMixed')]], 'f2b')}</label>
@@ -319,13 +356,15 @@ function f2Setup() {
     <div class="eg-btns"><button type="button" class="eg-pill solid" data-fgo="${b.id}">${esc(t('eg.start'))}</button><button type="button" class="eg-pill" data-fcancel>${esc(t('eg.cancel'))}</button></div></div>`;
 }
 function f2Session() {
+  const box = sec2().boxes.find(b => b.id === fs.boxId);
+  if (!box) { fs = null; return f2Boxes(); }
   if (fs.done) {
-    const n = fs.cards.length, byId = Object.fromEntries(allWords().map(w => [w.id, w]));
+    const n = fs.cards.length, byId = Object.fromEntries(box.words.map(w => [w.id, w]));
     const missed = fs.missed.length ? `<h4>${esc(t('eg.missed'))}</h4><ul class="eg-missed">${fs.missed.map(id => byId[id] ? `<li><b>${esc(byId[id].en)}</b><span>${esc(byId[id].mean)}</span><em></em></li>` : '').join('')}</ul>` : `<p class="eg-perfect">${esc(t('f2.allKnown'))}</p>`;
     return `<div class="eg-result"><h3>${esc(t('eg.result'))}</h3><div class="eg-score"><b>${fs.right}</b> / ${n}<small>${n ? Math.round(fs.right / n * 100) : 0}%</small></div>${missed}
       <div class="eg-btns">${fs.missed.length ? `<button type="button" class="eg-pill solid" data-fretrymiss>${esc(t('f2.retryMissed'))}</button>` : ''}<button type="button" class="eg-pill${fs.missed.length ? '' : ' solid'}" data-fretry>${esc(t('eg.retry'))}</button><button type="button" class="eg-pill" data-fquit>${esc(t('eg.backBoxes'))}</button></div></div>`;
   }
-  const c = fs.cards[fs.i], w = data.boxes.find(b => b.id === fs.boxId)?.words.find(x => x.id === c.id); if (!w) { fs = null; return f2Boxes(); }
+  const c = fs.cards[fs.i], w = box.words.find(x => x.id === c.id); if (!w) { fs = null; return f2Boxes(); }
   const front = c.dir === 'f2b' ? w.en : w.mean, back = c.dir === 'f2b' ? w.mean : w.en;
   return `<div class="eg-quizbar"><button type="button" class="eg-pill sm" data-fquit>${esc(t('eg.quit'))}</button><div class="eg-prog"><i style="width:${(fs.i + (fs.flipped ? 0.5 : 0)) / fs.cards.length * 100}%"></i></div><span>${fs.i + 1} / ${fs.cards.length} · ${fs.right} ✓</span></div>
     <div class="f2-scene"><button type="button" class="f2-card${fs.flipped ? ' flipped' : ''}" data-fflip aria-label="${esc(t('f2.flip'))}"><span class="f2-face f2-front"><small>${esc(t('f2.front'))}</small><b>${esc(front)}</b><em>${esc(t('f2.tapFlip'))}</em></span><span class="f2-face f2-back"><small>${esc(t('f2.back'))}</small><b>${esc(back)}</b></span></button></div>
@@ -334,29 +373,44 @@ function f2Session() {
 function render2() {
   if (!stage2) return;
   const keep = stage2.scrollTop;
-  const body = fs ? f2Session() : fsetup ? f2Setup() : f2Boxes();
-  stage2.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>Flash<em>Card 2</em></h2><p>${esc(t('f2.sub'))}</p></div></header>${secBar2()}${body}</div>`;
+  const body = fs ? f2Session() : fsetup ? f2Setup() : ftab === 'import' ? f2Import() : f2Boxes();
+  stage2.innerHTML = `<div class="eg-page"><header class="eg-head">${sparkle}<div><h2>Flash<em>Card 2</em></h2><p>${esc(t('f2.sub'))}</p></div>${f2Tabs()}</header>${secBar2()}${body}</div>`;
   stage2.scrollTop = keep;
+  if (ftab === 'import' && !fs && !fsetup) f2Preview();
 }
 function wire2() {
   if (!stage2) return;
   stage2.addEventListener('click', e => {
     const q = sel => e.target.closest(sel); let x;
+    if ((x = q('[data-ftab]'))) { ftab = x.dataset.ftab; fs = null; fsetup = ''; fImpMsg = ''; render2(); return; }
     if ((x = q('[data-sec]'))) {
-      if (e.detail >= 2) { const sc = store.sections.find(z => z.id === x.dataset.sec); const v = (prompt(t('eg.renameSection'), sc?.name || '') ?? '').trim().slice(0, 30); if (sc && v) { sc.name = v; save(); render(); } return; }
-      if (x.dataset.sec !== store.cur) { store.cur = x.dataset.sec; statBox = 'all'; setupId = ''; fsetup = ''; save(); render(); } return;
+      if (e.detail >= 2) { const sc = store2.sections.find(z => z.id === x.dataset.sec); const v = (prompt(t('eg.renameSection'), sc?.name || '') ?? '').trim().slice(0, 30); if (sc && v) { sc.name = v; save2(); render2(); } return; }
+      if (x.dataset.sec !== store2.cur) { store2.cur = x.dataset.sec; fsetup = ''; fImpText = ''; fImpTitle = ''; fImpLabel = ''; save2(); render2(); } return;
     }
-    if (q('[data-addsec]')) { if (store.sections.length >= MAX_SECTIONS) return; const v = (prompt(t('eg.newSection'), '') ?? '').trim().slice(0, 30); if (!v) return; const n = { id: rid(), name: v, boxes: [] }; store.sections.push(n); store.cur = n.id; statBox = 'all'; tab = 'boxes'; setupId = ''; fsetup = ''; save(); render(); return; }
-    if (q('[data-delsec]')) { if (store.sections.length > 1 && confirm(t('eg.confirmDelSection', { n: sec().name }))) { store.sections = store.sections.filter(z => z.id !== store.cur); store.cur = store.sections[0].id; statBox = 'all'; setupId = ''; fsetup = ''; tab = 'boxes'; save(); render(); } return; }
+    if (q('[data-addsec]')) { if (store2.sections.length >= MAX_SECTIONS) return; const v = (prompt(t('eg.newSection'), '') ?? '').trim().slice(0, 30); if (!v) return; const n = { id: rid(), name: v, boxes: [] }; store2.sections.push(n); store2.cur = n.id; ftab = 'boxes'; fsetup = ''; save2(); render2(); return; }
+    if (q('[data-delsec]')) { if (store2.sections.length > 1 && confirm(t('eg.confirmDelSection', { n: sec2().name }))) { store2.sections = store2.sections.filter(z => z.id !== store2.cur); store2.cur = store2.sections[0].id; fsetup = ''; ftab = 'boxes'; save2(); render2(); } return; }
     if ((x = q('[data-fstudy]'))) { fsetup = x.dataset.fstudy; render2(); return; }
     if (q('[data-fcancel]')) { fsetup = ''; render2(); return; }
-    if ((x = q('[data-fgo]'))) { const o = { dir: $('f2-dir').value, mode: $('f2-mode').value, count: Number($('f2-count').value) }; fStart(x.dataset.fgo, o); return; }
+    if ((x = q('[data-fgo]'))) { fStart(x.dataset.fgo, { dir: $('f2-dir').value, mode: $('f2-mode').value, count: Number($('f2-count').value) }); return; }
+    if ((x = q('[data-fdelbox]'))) { if (confirm(t('eg.confirmDel'))) { sec2().boxes = sec2().boxes.filter(b => b.id !== x.dataset.fdelbox); save2(); render2(); } return; }
+    if ((x = q('[data-fresetbox]'))) { if (confirm(t('eg.confirmReset'))) { sec2().boxes.find(b => b.id === x.dataset.fresetbox)?.words.forEach(w => { w.n = 0; w.ok = 0; w.last = 0; w.streak = 0; }); save2(); render2(); } return; }
+    if ((x = q('[data-frename]'))) { if (e.detail >= 2) { const b = sec2().boxes.find(z => z.id === x.dataset.frename); const v = (prompt(t('eg.renamePrompt'), b ? boxName(b) : '') ?? '').trim().slice(0, 60); if (b && v) { b.title = v; save2(); render2(); } } return; }
+    if (q('[data-fimport]')) { f2DoImport(); return; }
     if (q('[data-fflip]')) { fFlip(); return; }
     if (q('[data-fyes]')) { fJudge(true); return; }
     if (q('[data-fno]')) { fJudge(false); return; }
     if (q('[data-fquit]')) { fs = null; fsetup = ''; render2(); return; }
     if (q('[data-fretry]')) { fStart(fs.boxId, fs.opt); return; }
-    if (q('[data-fretrymiss]')) { const ids = new Set(fs.missed), box = data.boxes.find(b => b.id === fs.boxId); const cards = shuffle(box.words.filter(w => ids.has(w.id))).map(w => ({ id: w.id, dir: fs.opt.dir === 'mixed' ? (Math.random() < 0.5 ? 'f2b' : 'b2f') : fs.opt.dir })); fs = { boxId: fs.boxId, cards, i: 0, flipped: false, right: 0, missed: [], done: false, opt: fs.opt }; render2(); }
+    if (q('[data-fretrymiss]')) { const ids = new Set(fs.missed), box = sec2().boxes.find(b => b.id === fs.boxId); const cards = shuffle(box.words.filter(w => ids.has(w.id))).map(w => ({ id: w.id, dir: fs.opt.dir === 'mixed' ? (Math.random() < 0.5 ? 'f2b' : 'b2f') : fs.opt.dir })); fs = { boxId: fs.boxId, cards, i: 0, flipped: false, right: 0, missed: [], done: false, opt: fs.opt }; render2(); }
+  });
+  stage2.addEventListener('input', e => {
+    if (e.target.id === 'f2-text') { fImpText = e.target.value; f2Preview(); }
+    else if (e.target.id === 'f2-label') fImpLabel = e.target.value;
+    else if (e.target.id === 'f2-title') fImpTitle = e.target.value;
+  });
+  stage2.addEventListener('change', async e => {
+    if (e.target.id !== 'f2-file') return;
+    const f = e.target.files[0]; if (!f) return; fImpText = await readFile(f); if (!fImpTitle) fImpTitle = f.name.replace(/\.[^.]+$/, '').slice(0, 60); e.target.value = ''; render2();
   });
   document.addEventListener('keydown', e => {
     if (document.body.dataset.view !== 'flash2' || !fs || fs.done || e.target.closest('input, textarea, select')) return;
@@ -369,4 +423,4 @@ function wire2() {
 const view2 = createGpuView(WGSL, now => { const x = Math.min(1, Math.max(0, (now - punch) / 1.1)); return [0, 0, now - punch, x < 1 ? Math.sin(Math.PI * x) * 0.9 : 0]; });
 export const flash2 = { start: () => { punch = performance.now() / 1000; return view2.start(host2); }, stop: () => view2.stop() };
 
-export function mountEnglish(user) { uid = user.uid; load(); render(); wire(); wire2(); }
+export function mountEnglish(user) { uid = user.uid; load(); load2(); render(); render2(); wire(); wire2(); }

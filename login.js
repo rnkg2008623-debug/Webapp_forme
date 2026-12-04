@@ -1,5 +1,5 @@
-import { signUp, logIn, withGoogle, onUser, errorMessage, isCancelled } from './auth.js?v=132';
-import { t, getLang, setLang } from './i18n.js?v=132';
+import { signUp, logIn, withGoogle, onUser, errorMessage, isCancelled } from './auth.js?v=133';
+import { t, getLang, setLang } from './i18n.js?v=133';
 
 const body = document.body;
 const loginPanel = document.querySelector('.panel-left');
