@@ -1,11 +1,12 @@
 // To-Do(ネオンのときだけ): やること(内容・日付・開始と終了の時刻)を入れて、選んだ日からの7日間を、時間割のように表示する。
 // 横が時間(1時間ずつ)、縦が日。同じ時間に重なるものは、段を分けて並べる。下には、7日間のやることリスト(チェックで完了)。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=133';
-import { WGSL } from './physics-bg.js?v=133';
-import { t, getLang } from './i18n.js?v=133';
-import { firestore } from './auth.js?v=133';
-import { unlockAudio, beep } from './sound.js?v=133';
+import { createGpuView } from './gpu-view.js?v=134';
+import { WGSL } from './physics-bg.js?v=134';
+import { t, getLang } from './i18n.js?v=134';
+import { firestore } from './auth.js?v=134';
+import { unlockAudio, beep } from './sound.js?v=134';
+import { readSafe, writeSafe, restoreFromCloud } from './safe-store.js?v=134';
 
 const host = document.getElementById('todo-view');
 const stage = document.getElementById('todo-stage');
@@ -31,17 +32,20 @@ const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMin
 
 let uid = '', tasks = [], from = '', editId = '';
 const key = () => `todo:v1:${uid}`;
-function load() {
-  try {
-    const d = JSON.parse(localStorage.getItem(key()));
-    if (d && Array.isArray(d.tasks)) {
-      return d.tasks.slice(0, MAX_TASKS).filter(x => Number.isFinite(d2n(x.date)) && t2m(x.start) < t2m(x.end))
-        .map(x => ({ id: String(x.id || rid()), title: String(x.title || '').slice(0, 60) || '?', date: x.date, start: x.start, end: x.end, done: !!x.done, pct: x.done ? 100 : Math.max(0, Math.min(100, Math.floor(+x.pct) || 0)) }));
-    }
-  } catch { /* 無視 */ }
-  return [];
+const emptyData = d => !Array.isArray(d.tasks) || !d.tasks.length;
+// 読み込みで、やることを「捨てない」。時刻が変でも、直して残す(以前は、変なものは黙って消えていた)
+const fixTime = (v, dflt) => (Number.isFinite(t2m(v)) ? v : dflt);
+function parseTasks(d) {
+  if (!d || !Array.isArray(d.tasks)) return [];
+  return d.tasks.slice(0, MAX_TASKS).filter(x => x && typeof x === 'object').map(x => {
+    let start = fixTime(x.start, '09:00'), end = fixTime(x.end, '10:00');
+    if (!(t2m(start) < t2m(end))) end = m2t(Math.min(1439, t2m(start) + 60)), start = t2m(end) > t2m(start) ? start : '22:59';
+    const date = Number.isFinite(d2n(x.date)) ? x.date : n2s(todayN());
+    return { id: String(x.id || rid()), title: String(x.title || '').slice(0, 60) || '?', date, start, end, done: !!x.done, pct: x.done ? 100 : Math.max(0, Math.min(100, Math.floor(+x.pct) || 0)) };
+  });
 }
-const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 1, tasks })); } catch { /* 無視 */ } };
+const load = () => parseTasks(readSafe(key(), emptyData));
+const save = () => { writeSafe(key(), { v: 1, tasks }, { cloud: 'todo', uid }); };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const needW = x => Math.max(14, (t2m(x.end) - t2m(x.start)) / 60 * HW - 3);   // ブロックの幅は、時間の長さどおり
 const effEnd = x => t2m(x.end);
@@ -251,6 +255,7 @@ export const todo = { start: () => { punch = performance.now() / 1000; return vi
 
 export function mountTodo(user) {
   uid = user.uid; tasks = load(); from = n2s(mondayOf(todayN()));
+  restoreFromCloud('todo', key(), uid, emptyData, d => { tasks = parseTasks(d); render(false); });
   try { const r = JSON.parse(localStorage.getItem(runKey())); if (r && tasks.some(q => q.id === r.id) && r.total > 0) { run = r; if (run.paused === null) announce(run.endAt - run.total); } } catch { /* 無視 */ }
   render(false); wire();
   setInterval(tickRun, 250);

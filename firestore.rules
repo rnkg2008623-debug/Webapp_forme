@@ -53,6 +53,16 @@ service cloud.firestore {
       }
 
       // 自分だけに見えるフレンドのメモ
+      // 端末のデータのバックアップ(To-Do・Mock・FlashCard・AFK)。本人だけが読み書きできる
+      match /appData/{name} {
+        allow read: if signedIn() && userId == uid();
+        allow create, update: if signedIn() && userId == uid()
+          && name.matches('^[a-z0-9]{1,20}$')
+          && request.resource.data.keys().hasOnly(['json', 'at'])
+          && request.resource.data.json is string && request.resource.data.json.size() <= 900000;
+        allow delete: if signedIn() && userId == uid();
+      }
+
       match /memos/{friendId} {
         allow read: if signedIn() && userId == uid();
         allow create, update: if signedIn() && userId == uid()

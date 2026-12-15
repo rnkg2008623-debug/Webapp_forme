@@ -1,9 +1,10 @@
 // English(ネオンのときだけ): 単語を CSV(English, meaning)で取り込んで、取り込みごとに「ボックス」(ラベルと日時つき)に分ける。
 // ボックスを選ぶと、カードのクイズ(中央に問題、下に4択)で復習できる。単語ごとに、答えた回数・正解数・正解率を記録して、Statistic で見られる。
 // 背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=133';
-import { WGSL } from './physics-bg.js?v=133';
-import { t, getLang } from './i18n.js?v=133';
+import { createGpuView } from './gpu-view.js?v=134';
+import { WGSL } from './physics-bg.js?v=134';
+import { t, getLang } from './i18n.js?v=134';
+import { readSafe, writeSafe, restoreFromCloud } from './safe-store.js?v=134';
 
 const host = document.getElementById('english-view');
 const stage = document.getElementById('english-stage');
@@ -58,17 +59,18 @@ const cleanBoxes = list => (Array.isArray(list) ? list : []).slice(0, MAX_BOXES)
   id: String(b.id || rid()), title: String(b.title || '').slice(0, 60), label: String(b.label || '').slice(0, 40), at: Number(b.at) || Date.now(),
   words: (Array.isArray(b.words) ? b.words : []).slice(0, MAX_WORDS_BOX).map(w => ({ id: String(w.id || rid()), en: String(w.en || '').slice(0, MAX_LEN), mean: String(w.mean || '').slice(0, MAX_LEN),
     n: Math.max(0, Math.floor(+w.n) || 0), ok: Math.max(0, Math.min(Math.floor(+w.n) || 0, Math.floor(+w.ok) || 0)), last: Number(w.last) || 0, streak: Math.max(0, Math.floor(+w.streak) || 0) })).filter(w => w.en && w.mean) }));
+const emptyEg = d => !(Array.isArray(d.sections) && d.sections.some(x => x && Array.isArray(x.boxes) && x.boxes.length)) && !(Array.isArray(d.boxes) && d.boxes.length);
 function load() {
   let secs = [], cur = '';
   try {
-    const d = JSON.parse(localStorage.getItem(key()));
+    const d = readSafe(key(), emptyEg);
     if (d && Array.isArray(d.sections)) { secs = d.sections.slice(0, MAX_SECTIONS).map(x => ({ id: String(x.id || rid()), name: String(x.name || '').slice(0, 30) || 'FlashCard', boxes: cleanBoxes(x.boxes) })); cur = d.cur; }
     else if (d && Array.isArray(d.boxes)) secs = [{ id: rid(), name: 'English', boxes: cleanBoxes(d.boxes) }];   // 前の形(セクションなし)→ English セクションへ
   } catch { /* 無視 */ }
   if (!secs.length) secs = [{ id: rid(), name: 'English', boxes: [] }];
   store.sections = secs; store.cur = secs.some(x => x.id === cur) ? cur : secs[0].id;
 }
-const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 2, sections: store.sections, cur: store.cur })); return true; } catch { return false; } };
+const save = () => writeSafe(key(), { v: 2, sections: store.sections, cur: store.cur }, { cloud: 'flashcard', uid });
 const allWords = () => data.boxes.flatMap(b => b.words);
 const acc = w => (w.n ? w.ok / w.n : null);
 const pct = v => (v === null ? '–' : `${Math.round(v * 100)}%`);
@@ -285,13 +287,13 @@ const key2 = () => `eng2:v1:${uid}`;
 function load2() {
   let secs = [], cur = '';
   try {
-    const d = JSON.parse(localStorage.getItem(key2()));
+    const d = readSafe(key2(), emptyEg);
     if (d && Array.isArray(d.sections)) { secs = d.sections.slice(0, MAX_SECTIONS).map(x => ({ id: String(x.id || rid()), name: String(x.name || '').slice(0, 30) || 'FlashCard 2', boxes: cleanBoxes(x.boxes) })); cur = d.cur; }
   } catch { /* 無視 */ }
   if (!secs.length) secs = [{ id: rid(), name: t('f2.defaultSection'), boxes: [] }];
   store2.sections = secs; store2.cur = secs.some(x => x.id === cur) ? cur : secs[0].id;
 }
-const save2 = () => { try { localStorage.setItem(key2(), JSON.stringify({ v: 1, sections: store2.sections, cur: store2.cur })); return true; } catch { return false; } };
+const save2 = () => writeSafe(key2(), { v: 1, sections: store2.sections, cur: store2.cur }, { cloud: 'flashcard2', uid });
 let fs = null, fsetup = '', ftab = 'boxes', fImpTitle = '', fImpLabel = '', fImpText = '', fImpMsg = '';
 function fStart(boxId, opt) {
   const box = sec2().boxes.find(b => b.id === boxId); if (!box) return;
@@ -423,4 +425,8 @@ function wire2() {
 const view2 = createGpuView(WGSL, now => { const x = Math.min(1, Math.max(0, (now - punch) / 1.1)); return [0, 0, now - punch, x < 1 ? Math.sin(Math.PI * x) * 0.9 : 0]; });
 export const flash2 = { start: () => { punch = performance.now() / 1000; return view2.start(host2); }, stop: () => view2.stop() };
 
-export function mountEnglish(user) { uid = user.uid; load(); load2(); render(); render2(); wire(); wire2(); }
+export function mountEnglish(user) {
+  uid = user.uid; load(); load2(); render(); render2(); wire(); wire2();
+  restoreFromCloud('flashcard', key(), uid, emptyEg, () => { load(); render(); });
+  restoreFromCloud('flashcard2', key2(), uid, emptyEg, () => { load2(); render2(); });
+}

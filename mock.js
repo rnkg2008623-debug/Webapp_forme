@@ -1,8 +1,9 @@
 // Mock(ネオンのときだけ): 科目を入力して、その科目のガントチャートを作る。タスク(名前・開始日・終了日・進み具合)を並べて、
 // 今日の線と、模試の日の線も出る。背景はWebGPU(白黒のゴシックの大聖堂)。データは、このブラウザに、アカウントごとに保存する。
-import { createGpuView } from './gpu-view.js?v=133';
-import { WGSL } from './physics-bg.js?v=133';
-import { t, getLang } from './i18n.js?v=133';
+import { createGpuView } from './gpu-view.js?v=134';
+import { WGSL } from './physics-bg.js?v=134';
+import { t, getLang } from './i18n.js?v=134';
+import { readSafe, writeSafe, restoreFromCloud } from './safe-store.js?v=134';
 
 const host = document.getElementById('mock-view');
 const stage = document.getElementById('mock-stage');
@@ -24,21 +25,22 @@ const fmt = (n, o) => new Intl.DateTimeFormat(LOCALES[getLang()] || 'en-GB', { t
 let uid = '', data = { charts: [], cur: '' }, sel = '';   // sel: 選んでいるタスクのid(編集中)
 const key = () => `mock:v1:${uid}`;
 const clampPct = v => Math.max(0, Math.min(100, Math.round(Number(v)) || 0));
+const emptyMock = d => !Array.isArray(d.charts) || !d.charts.length;
 function load() {
   try {
-    const d = JSON.parse(localStorage.getItem(key()));
+    const d = readSafe(key(), emptyMock);
     if (d && Array.isArray(d.charts)) {
       const charts = d.charts.slice(0, MAX_CHARTS).map(c => ({
         id: String(c.id || rid()), subject: String(c.subject || '').slice(0, 40) || '?', mock: Number.isFinite(d2n(c.mock)) ? c.mock : '',
-        tasks: (Array.isArray(c.tasks) ? c.tasks : []).slice(0, MAX_TASKS).filter(x => Number.isFinite(d2n(x.start)) && Number.isFinite(d2n(x.end)) && d2n(x.end) >= d2n(x.start))
-          .map(x => ({ id: String(x.id || rid()), name: String(x.name || '').slice(0, 40) || '?', start: x.start, end: x.end, pct: clampPct(x.pct) })),
+        tasks: (Array.isArray(c.tasks) ? c.tasks : []).slice(0, MAX_TASKS).filter(x => x && typeof x === 'object')   // 変な日付でも捨てずに、直して残す
+          .map(x => { let st = Number.isFinite(d2n(x.start)) ? x.start : (Number.isFinite(d2n(x.end)) ? x.end : n2s(todayN())), en = Number.isFinite(d2n(x.end)) ? x.end : st; if (d2n(en) < d2n(st)) en = st; return { id: String(x.id || rid()), name: String(x.name || '').slice(0, 40) || '?', start: st, end: en, pct: clampPct(x.pct) }; }),
       }));
       return { charts, cur: charts.some(c => c.id === d.cur) ? d.cur : (charts[0] ? charts[0].id : '') };
     }
   } catch { /* 無視 */ }
   return { charts: [], cur: '' };
 }
-const save = () => { try { localStorage.setItem(key(), JSON.stringify({ v: 1, ...data })); } catch { /* 無視 */ } };
+const save = () => { writeSafe(key(), { v: 1, ...data }, { cloud: 'mock', uid }); };
 const chart = () => data.charts.find(c => c.id === data.cur) || null;
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -170,6 +172,7 @@ export const mock = { start: () => { punch = performance.now() / 1000; return vi
 
 export function mountMock(user) {
   uid = user.uid; data = load(); render(); wire();
+  restoreFromCloud('mock', key(), uid, emptyMock, () => { data = load(); render(); });
   window.addEventListener('langchange', () => render());
   window.addEventListener('viewchange', e => { if (e.detail === 'mock') render(true); });   // 開くたびに、今日の線を最新にして、今日のあたりへスクロール
 }
